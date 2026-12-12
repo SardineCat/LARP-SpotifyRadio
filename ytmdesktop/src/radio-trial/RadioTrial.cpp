@@ -3,6 +3,7 @@
 #include <xinput.h>
 #include <mmsystem.h>
 #include "../spatial-radio/PortablePower.h"
+#include "../spatial-radio/VehiclePlayback.h"
 #include "../spatial-radio/PortableVolume.h"
 #include <array>
 #include <atomic>
@@ -411,6 +412,7 @@ void trial() {
     ytmusic_radio::OnFoot foot;
     ytmusic_radio::PortableSelector portable;
     PortablePower power;
+    VehiclePlayback vehiclePlayback;
     int previousPad=-1;
     int appliedVolume=-1;
     const bool padFallback=GetFileAttributesW((moduleDirectory(radioModule)+L"YTMusicRadio.pad.disabled").c_str())==INVALID_FILE_ATTRIBUTES;
@@ -552,6 +554,11 @@ void trial() {
             foot.step(eligible,selected,retuning || !hasOnFoot,command,here);
         }
         const bool personal=foot.current()!=FootMode::Off || portable.active();
+        const bool carPlaying=seated && selected && !retuning && !receiverOff && (gain.left>0 || gain.right>0);
+        const int vehicleFlags=vehiclePlayback.step(seated,personal,carPlaying,
+            receiverOff && !retuning, !retuning && index!=noStation && !selected && !sample.ytMusicReceiver);
+        const bool exitMute=!seated && !personal && vehiclePlayback.suppressExterior;
+        if(exitMute) gain={};
         if (wasPortable && !portable.active()) stoppedPortable=true;
         if (personal || seated || selected || gain.left>0 || gain.right>0) stoppedPortable=false;
         const bool stereo=foot.current()==FootMode::Headgear;
@@ -624,7 +631,8 @@ void trial() {
         const bool dialogue = audible && canReadDialogue &&
             (vehicle_position::call<uint32_t>(dialogueNative, 0ull) & 0xff) != 0;
         const bool cinematic = audible && canReadCinematic && (call(cinematicNative) & 0xff) != 0;
-        publishSpatial(*spatial, gain, seated || stereo, dialogue, cinematic, receiverOff || stoppedPortable,portable.active() && audible);
+        publishSpatial(*spatial, gain, seated || stereo, dialogue, cinematic, receiverOff || stoppedPortable || exitMute,
+            (portable.active() && audible) || carPlaying);
         if (bridge) {
             metadata_preview::diagnosticSelected.store(selected, std::memory_order_relaxed);
             metadata_preview::queueTrackChange(*bridge, (portable.active() || (selected && (seated || personal))) && !receiverOff);
@@ -632,7 +640,7 @@ void trial() {
             // Bit 1 requests Play for a deliberate tune-in, not a passing car.
             const bool tuned = active && (personal || (selected && seated && !retuning && !receiverOff));
             InterlockedExchange(&bridge->active, (active ? 1 : 0) | (tuned ? 2 : 0) |
-                (portable.active()?4:0) | (stoppedPortable?8:0));
+                (portable.active()?4:0) | (stoppedPortable?8:0) | vehicleFlags);
             InterlockedExchange64(&bridge->tick, static_cast<LONG64>(GetTickCount64()));
             if (active && showRadioPopups) showNowPlaying(*bridge, displayedSequence);
             else if (!selected) displayedSequence = 0;

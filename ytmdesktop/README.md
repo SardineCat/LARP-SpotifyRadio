@@ -1,8 +1,12 @@
 # YouTube Music Radio for LARP
 
-Experimental Windows x64 alternative to Spotify Radio, based on the 1.2.0-alpha.17 YTMDesktop build. It uses the same WKTT slot. **Do not install both mods together.** Use the installed variant's own uninstaller before switching. The existing Spotify installer is not aware of this variant.
+Experimental Windows x64 alternative to Spotify Radio, based on the 1.2.0-alpha.18 YTMDesktop build. It uses the same WKTT slot. **Do not install both mods together.** Use the installed variant's own uninstaller before switching. The existing Spotify installer is not aware of this variant.
 
 The plugin connects to [YTMDesktop](https://github.com/ytmdesktop/ytmdesktop) via Windows media sessions and local process audio capture. No browser integration, account credentials or companion server are required. Audio routing is manual. The metadata helper can fall back to the window title, but Play on tune-in needs an existing Windows media session with Play enabled.
+
+## Vehicle playback
+
+Turning off an active YouTube Music car radio or leaving the vehicle pauses YTMDesktop, even if the player was already playing when you tuned in. Enable Play on tune-in to resume when you turn the radio back on or re-enter with the station selected.
 
 ## Headgear and portable radios
 

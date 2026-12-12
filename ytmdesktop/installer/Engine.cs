@@ -1,4 +1,4 @@
-// YouTube Music Radio for LARP, installer 1.2.0-alpha.17, GPL-3.0-or-later.
+// YouTube Music Radio for LARP, installer 1.2.0-alpha.18, GPL-3.0-or-later.
 using System;
 using System.IO;
 using System.Text;
@@ -11,7 +11,7 @@ using System.Text.RegularExpressions;
 using System.Globalization;
 
 sealed class Engine {
-    internal const string Version="1.2.0-alpha.17";
+    internal const string Version="1.2.0-alpha.18";
     string PopupFlag {get{return Path.Combine(Mods,"YTMusicRadio.popups.enabled");}}
     internal bool Popups {get{return File.Exists(PopupFlag);}}
     internal bool EnablePopups;
@@ -92,6 +92,8 @@ sealed class Engine {
     }
     static bool Known(string name,string digest){
         return Digest(Data(name))==digest ||
+            (name==Plugin && digest=="849769050496ccd100e6e470123b1f14ae745a2b88200e278c371f145267a3f1") ||
+            (name==Metadata && digest=="8a21d210e3acf5a029182b892c05c24a8962df2220b201715e8d3737fa97e415") ||
             (name==Plugin && digest=="7312dda41856306f3a3f0a5750504aff67c1ed435e91144219f9cdb37fd522ac") ||
             (name==Metadata && digest=="4ca5161c27ad4381a3f4b1c159e314b8518f25c9a779bc6f687a20d212a65e12") ||
             (name==Plugin && digest=="654045915cd652c838c4f284b0b462aa30df1a92a8eeeedc8dee0c61c3ff5a9a") ||
@@ -330,6 +332,7 @@ sealed class Engine {
         }
         b.AppendLine("Artwork receipt: "+HasArt);
         b.AppendLine("Play on tune-in: "+AutoPlay);
+        MetadataReport(b,"YTMusicRadioDesktop.log",@"Car (?:off|exit): (?:accepted|not confirmed|not playing|no session|unavailable|cancelled|failed)\.",true);
         MetadataReport(b,"YTMusicRadioDesktop.log",@"Portable stop: (?:accepted|not confirmed|unavailable|failed)\.",true);
         MetadataReport(b,"ViceHook.log",@"\[(?:YTMusicFoot|YTMusicPower|YTMusicVolume|RadioEntryDiag)\][^\r\n]{0,360}",true);
         MetadataReport(b,"YTMusicSpatialAudio.log",@"\[portable audio\] [^\r\n]{0,100}",true);

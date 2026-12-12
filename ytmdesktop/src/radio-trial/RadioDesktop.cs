@@ -32,6 +32,17 @@ internal static class RadioDesktop {
         return (view.ReadInt32(4)&1)!=0 && tick!=0 && tick<=now && now-tick<3000;
     }
 
+    sealed class CarStop {
+        bool handled;
+        internal int Step(int flags) {
+            int reason=flags&96;
+            if(reason==0)handled=false;
+            if(handled || reason==0 || (flags&7)!=0)return 0;
+            handled=true;
+            return reason;
+        }
+    }
+
     sealed class TuneIn {
         int samples;
         bool latched;
@@ -127,6 +138,7 @@ internal static class RadioDesktop {
             bool inMenu=false, sawPaused=false;
             bool autoPlay=!File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"YTMusicRadio.autoplay.disabled"));
             var tune=new TuneIn();
+            var carStop=new CarStop();
             int lastGameState=0;
             while(!stop.WaitOne(100)) {
                 int gameState=view.ReadInt32(28);
@@ -146,6 +158,27 @@ internal static class RadioDesktop {
                         Note("YTMusic pause accepted.");
                     }
 
+                    int routing=view.ReadInt32(4);
+                    int reason=carStop.Step(routing);
+                    if(reason!=0) {
+                        // A menu-owned pause must not resume after leaving the car.
+                        owner=null;
+                        tune=new TuneIn();
+                        string prefix=reason==64?"Car exit: ":"Car off: ";
+                        try {
+                            var carPlayer=ActivePlayer(manager);
+                            if(carPlayer==null){Note(prefix+"no session.");continue;}
+                            var playback=carPlayer.GetPlaybackInfo();
+                            if(playback.PlaybackStatus!=GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing){
+                                Note(prefix+"not playing.");continue;
+                            }
+                            if(!playback.Controls.IsPauseEnabled){Note(prefix+"unavailable.");continue;}
+                            if((view.ReadInt32(4)&103)!=reason || stop.WaitOne(0)){Note(prefix+"cancelled.");continue;}
+                            var pause=carPlayer.TryPauseAsync().AsTask();
+                            Note(prefix+(pause.Wait(1000)&&pause.Result?"accepted.":"not confirmed."));
+                        } catch {Note(prefix+"failed.");}
+                        continue;
+                    }
                     if(owner!=null) {
                         if(!manager.GetSessions().Contains(owner)) { owner=null;continue; }
                         var status=owner.GetPlaybackInfo().PlaybackStatus;
@@ -164,7 +197,6 @@ internal static class RadioDesktop {
                         continue;
                     }
 
-                    int routing=view.ReadInt32(4);
                     if(portableOwner!=null && (routing&4)==0) {
                         var prior=portableOwner;
                         portableOwner=null;
@@ -181,7 +213,7 @@ internal static class RadioDesktop {
                         }
                     }
                     bool cabin=(routing&2)!=0 && PlayingStation(view,GetTickCount64());
-                    if(autoPlay && tune.Step(cabin,inMenu,(routing&4)!=0)) {
+                    if(autoPlay && tune.Step(cabin,inMenu,(routing&20)!=0)) {
                         var player=ActivePlayer(manager);
                         if(player==null){Note("Tune-in: no YTMDesktop session.");continue;}
                         var state=player.GetPlaybackInfo();
@@ -427,6 +459,10 @@ internal static class RadioDesktop {
             if(tune.Step(true,true)||tune.Step(true,false)||!tune.Step(true,false)||
                tune.Step(true,false)||tune.Step(false,false)||tune.Step(true,false)||tune.Step(true,false)||
                tune.Step(false,false)||tune.Step(false,false)||tune.Step(true,false)||!tune.Step(true,false))return 18;
+            var car=new CarStop();
+            if(car.Step(19)!=0 || car.Step(32)!=32 || car.Step(32)!=0 || car.Step(19)!=0 ||
+                car.Step(64)!=64 || car.Step(64)!=0 || car.Step(7)!=0 || car.Step(3)!=0 ||
+                car.Step(8)!=0 || car.Step(1)!=0)return 22;
             var portableTune=new TuneIn();
             if(portableTune.Step(true,true,true)||!portableTune.Step(true,false,true)||
                 portableTune.Step(true,false,true))return 21;
