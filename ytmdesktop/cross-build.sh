@@ -10,7 +10,7 @@ cp config/YTMusicRadio.ini build/mods/
 cp 'Configure Audio.cmd' build/mods/
 if [[ ${1:-all} == all || $1 == plugin ]]; then
     "$prefix-dlltool" -d src/radio-trial/ViceHook.def -l build/ViceHook.lib
-    "$prefix-clang++" "${flags[@]}" -shared src/radio-trial/RadioTrial.cpp build/ViceHook.lib -o build/mods/zYTMusicRadioTrial.dll
+    "$prefix-clang++" "${flags[@]}" -shared src/radio-trial/RadioTrial.cpp build/ViceHook.lib -lxinput1_4 -lwinmm -o build/mods/zYTMusicRadioTrial.dll
 fi
 if [[ ${1:-all} == all || $1 == audio ]]; then
     "$prefix-clang++" "${flags[@]}" -mwindows src/spatial-radio/SpatialAudio.cpp -o build/mods/YTMusicSpatialAudio.exe -lxaudio2_9 -lmmdevapi -lole32 -lruntimeobject -luuid

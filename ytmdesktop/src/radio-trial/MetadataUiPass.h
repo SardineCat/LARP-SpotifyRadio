@@ -9,6 +9,25 @@ std::atomic<bool> menuRebound{false};
 // A highlighted station and the gameplay station may temporarily differ.
 // This is only a hint; always validate the label on the live layout as well.
 std::atomic<uint32_t> previewSlot{UINT32_MAX};
+// 0 = no veto, 1 = different station, 2 = audio disabled.
+// An absent layout (menu closed) is not a power-off event.
+std::atomic<int> portableVeto{0};
+std::atomic<ULONGLONG> radioLayoutTime{0};
+std::atomic<int> powerPrompt{0};
+void stationUpdate(bool yt) {
+    if (!yt) {portableVeto.store(1);powerPrompt.store(0);}
+    else {
+        int other=1;
+        portableVeto.compare_exchange_strong(other,0);
+    }
+}
+void powerUpdate(bool off) {
+    if (off) portableVeto.store(2);
+    else {
+        int disabled=2;
+        portableVeto.compare_exchange_strong(disabled,0);
+    }
+}
 
 void queueTrackChange(const DesktopBridge& bridge, bool enabled) {
     static LONG lastSequence = 0;
@@ -110,9 +129,11 @@ void refreshTrack(uintptr_t context, LONG sequence, LayoutCheck& check) {
     auto label = liveText(registry, count, mediaIndex.load(std::memory_order_relaxed), mediaTitle);
     if (!label) label = liveText(registry, count, previewSlot.load(std::memory_order_relaxed), mediaTitle);
     if (!label || (!rawEquals(label, ytMusicLabel, true) && !isStockWkttLabel(label))) {
+        if (label && previewSlot.load()!=UINT32_MAX) stationUpdate(false);
         traceUi(UiEvent::LayoutLabel, sequence, label ? "layout label differs" : "layout label unresolved");
         return;
     }
+    radioLayoutTime.store(GetTickCount64());
     auto title = liveText(registry, count, titleIndex.load(std::memory_order_relaxed), songTitle);
     auto artist = liveText(registry, count, artistIndex.load(std::memory_order_relaxed), artistName);
     if (!title) title = recoverField(registry, count, songTitle, titleIndex);
@@ -123,6 +144,7 @@ void refreshTrack(uintptr_t context, LONG sequence, LayoutCheck& check) {
         return;
     }
     if (!read(title + 0x12c, style) || style == radioOffStyle) {
+        if (style==radioOffStyle) powerUpdate(true);
         traceUi(UiEvent::LayoutStyle, sequence, style == radioOffStyle ? "radio off style" : "title style unavailable");
         return;
     }

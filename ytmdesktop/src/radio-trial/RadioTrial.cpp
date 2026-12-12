@@ -1,5 +1,9 @@
 // LARP native-loader prototype. New runtime entry; no archive or save writes.
 #include <windows.h>
+#include <xinput.h>
+#include <mmsystem.h>
+#include "../spatial-radio/PortablePower.h"
+#include "../spatial-radio/PortableVolume.h"
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -24,6 +28,7 @@ __declspec(dllimport) void showNotification(const char*);
 #include "DesktopBridge.h"
 #include "../spatial-radio/VehiclePosition.h"
 #include "../spatial-radio/SpatialSettings.h"
+#include "../spatial-radio/OnFoot.h"
 namespace {
 constexpr uint32_t xboxBuild = 1794606036;
 constexpr uint32_t ytMusicKey = 0x8aa15692; // WKTT
@@ -339,6 +344,53 @@ SpatialBridge* startSpatial() {
     return nullptr;
 }
 
+ytmusic_radio::FootMode footShortcut() {
+    using ytmusic_radio::FootMode;
+    static FootMode previous=FootMode::Off;
+    DWORD owner=0;
+    const auto window=GetForegroundWindow();
+    if (window) GetWindowThreadProcessId(window,&owner);
+    FootMode down=FootMode::Off;
+    if (owner==GetCurrentProcessId() && (GetAsyncKeyState(VK_CONTROL)&0x8000) &&
+        (GetAsyncKeyState(VK_SHIFT)&0x8000)) {
+        if (GetAsyncKeyState('H')&0x8000) down=FootMode::Headgear;
+        else if (GetAsyncKeyState('P')&0x8000) down=FootMode::Portable;
+    }
+    const auto command=previous==FootMode::Off?down:FootMode::Off;
+    previous=down;
+    return command;
+}
+
+// XInput south button or the native PlayStation HID Cross mapping.
+// Poll only during a portable selection and never send controller events.
+int portableButton() {
+    DWORD pid=0;
+    GetWindowThreadProcessId(GetForegroundWindow(),&pid);
+    if (pid!=GetCurrentProcessId()) return 0;
+    static DWORD pad=4;
+    static UINT sony=UINT_MAX;
+    static ULONGLONG scan=0;
+    const auto now=GetTickCount64();
+    XINPUT_STATE state{};
+    if (now>=scan) {
+        scan=now+3000; pad=4; sony=UINT_MAX;
+        for(DWORD i=0;i<4;++i)
+            if(XInputGetState(i,&state)==ERROR_SUCCESS){pad=i;break;}
+        if(pad==4) for(UINT i=0;i<joyGetNumDevs();++i) {
+            JOYCAPSW caps{};
+            if(joyGetDevCapsW(i,&caps,sizeof(caps))==JOYERR_NOERROR &&
+               (caps.wMid==0x054c || wcsstr(caps.szPname,L"Wireless Controller") ||
+                wcsstr(caps.szPname,L"DualSense"))) {sony=i;break;}
+        }
+    }
+    if(pad<4 && XInputGetState(pad,&state)==ERROR_SUCCESS)
+        return (state.Gamepad.wButtons & XINPUT_GAMEPAD_A)?11:10;
+    JOYINFOEX info{};info.dwSize=sizeof(info);info.dwFlags=JOY_RETURNBUTTONS;
+    if(sony!=UINT_MAX && joyGetPosEx(sony,&info)==JOYERR_NOERROR)
+        return (info.dwButtons & JOY_BUTTON2)?21:20;
+    return 0;
+}
+
 void trial() {
     const auto base = reinterpret_cast<uintptr_t>(getGameBase());
     if (!supported(base)) {
@@ -355,6 +407,19 @@ void trial() {
         return;
     }
     vehicle_position::Emitter emitter;
+    using ytmusic_radio::FootMode;
+    ytmusic_radio::OnFoot foot;
+    ytmusic_radio::PortableSelector portable;
+    PortablePower power;
+    int previousPad=-1;
+    int appliedVolume=-1;
+    const bool padFallback=GetFileAttributesW((moduleDirectory(radioModule)+L"YTMusicRadio.pad.disabled").c_str())==INVALID_FILE_ATTRIBUTES;
+    ytmusic_radio::Position portableAnchor{};
+    const bool allowFoot=GetFileAttributesW((moduleDirectory(radioModule)+L"YTMusicRadio.onfoot.disabled").c_str())==INVALID_FILE_ATTRIBUTES;
+    constexpr uint64_t onFootNative=0x4C80A64DFE011982ull;
+    const bool hasOnFoot=allowFoot && nativeExists(onFootNative);
+    std::array<int64_t,12> lastFoot{{-1}};
+    bool stoppedPortable=false;
     constexpr uint8_t cameraFrameSignature[]{
         0xc5,0xf9,0x6f,0x15,0xd8,0x11,0xe2,0x04,0xc5,0xfc,0x10,0x05,0xb0,0x11,0xe2,0x04,
         0xc5,0xfc,0x10,0x1d,0x98,0x11,0xe2,0x04
@@ -435,11 +500,95 @@ void trial() {
         bool powerSuppressed = false;
         EntryRadioSample sample;
         const bool retuning = (call(retuningNative) & 0xff) != 0;
-        const auto gain = emitter.update(seated, selected, retuning, radioRange, receiverOff,
+        auto gain = emitter.update(seated, selected, retuning, radioRange, receiverOff,
             [&](const auto& vehicle, bool& off) {
                 return ytMusicReceiverOn(base, vehicle, off, seated, canCheckVehiclePower, canReadEngineAudio,
                     powerSuppressed, sample);
             }, readCamera);
+        const auto shortcut=allowFoot?footShortcut():FootMode::Off;
+        const auto oldMode=foot.current();
+        const bool wasPortable=portable.active();
+        int veto=metadata_preview::portableVeto.load();
+        bool eligible=false;
+        ytmusic_radio::Position here{};
+        if (allowFoot && !seated) {
+            const auto ped=vehicle_position::call<vehicle_position::Entity>(vehicle_position::player);
+            eligible=ped && (!hasOnFoot || (vehicle_position::call<uint32_t>(onFootNative,ped.a,ped.b)&0xff));
+            const bool label=metadata_preview::previewSlot.load()!=UINT32_MAX;
+            const bool candidate=hasOnFoot && eligible && index==noStation && label && veto!=1 && oldMode==FootMode::Off;
+            const auto now=GetTickCount64();
+            const auto layout=metadata_preview::radioLayoutTime.load();
+            const auto age=layout && now>=layout?now-layout:999999ull;
+            const int pad=candidate && padFallback && (!bridge || bridge->pauseStatus!=2)?portableButton():0;
+            const int prompt=metadata_preview::powerPrompt.load();
+            const bool restoring=candidate && power.off && power.lastPrompt==1 && prompt==2 && stoppedPortable;
+            const bool blocked=power.sample(candidate,wasPortable,prompt,pad%10==1,age);
+            if (candidate && (pad!=previousPad || (blocked && wasPortable))) {
+                char msg[180]{};
+                std::snprintf(msg,sizeof(msg),"[YTMusicPower] t=%llu pad=%d layoutAge=%llu prompt=%d blocked=%d",
+                    (unsigned long long)now,pad,(unsigned long long)age,prompt,blocked);
+                logLine(msg);
+            }
+            previousPad=candidate?pad:-1;
+            if(blocked) veto=3;
+            const bool preview=label && !veto;
+            const bool placing=portable.update(GetTickCount64(),
+                hasOnFoot && eligible && index==noStation && !retuning && oldMode==FootMode::Off,
+                preview,shortcut!=FootMode::Off || (bridge && bridge->pauseStatus==2 && !portable.active()),restoring);
+            if(placing && restoring)logLine("[YTMusicPower] fast resume: confirmed Turn On");
+            if (eligible && (shortcut==FootMode::Portable || oldMode==FootMode::Portable || portable.active())) {
+                here=vehicle_position::call<vehicle_position::Vector>(vehicle_position::coords,ped.a,ped.b,1ull).xyz();
+                if (placing && !restoring) portableAnchor=here;
+            }
+        } else {
+            power={};
+            portable.update(0,false,metadata_preview::previewSlot.load()!=UINT32_MAX,true);
+        }
+        const bool paused=bridge && bridge->pauseStatus==2;
+        if (!paused || seated) {
+            // Only explicit shortcuts are allowed without the on-foot predicate.
+            const auto command=portable.active() || (shortcut==FootMode::Portable && wasPortable)
+                ? FootMode::Off : shortcut;
+            foot.step(eligible,selected,retuning || !hasOnFoot,command,here);
+        }
+        const bool personal=foot.current()!=FootMode::Off || portable.active();
+        if (wasPortable && !portable.active()) stoppedPortable=true;
+        if (personal || seated || selected || gain.left>0 || gain.right>0) stoppedPortable=false;
+        const bool stereo=foot.current()==FootMode::Headgear;
+        if (personal) {
+            const auto camera=stereo ? vehicle_position::CameraFrame{} : readCamera();
+            gain=portable.active()
+                ? ytmusic_radio::spatialGain(portableAnchor,here,camera.position.xyz(),camera.right.xyz(),false,true,radioRange)
+                : foot.mix(here,camera.position.xyz(),camera.right.xyz(),radioRange);
+            if(portable.active()){
+                const int observed=metadata_preview::portableVolume.load();
+                const float level=observed?observed/100.f:1.f;
+                gain.left*=level; gain.right*=level;
+                if(appliedVolume!=observed){
+                    char msg[100]{};
+                    std::snprintf(msg,sizeof(msg),"[YTMusicVolume] observed=%d applied=%d",observed,observed?observed:100);
+                    logLine(msg);appliedVolume=observed;
+                }
+            }
+            // The last car's power state does not describe this source.
+            receiverOff=false;
+            powerSuppressed=false;
+        }
+        if (allowFoot && (!seated || wasSeated!=seated)) {
+            const std::array<int64_t,12> state{seated,eligible,index,selected,retuning,
+                static_cast<int>(foot.current()),foot.isManual(),metadata_preview::previewSlot.load()!=UINT32_MAX,
+                portable.active(),portable.waiting(),veto,stoppedPortable};
+            if (state!=lastFoot || shortcut!=FootMode::Off) {
+                char line[260]{};
+                std::snprintf(line,sizeof(line),"[YTMusicFoot] t=%llu seat=%d foot=%d native=%d index=%u selected=%d retune=%d previewSeen=%d mode=%s manual=%d audible=%d",
+                    static_cast<unsigned long long>(GetTickCount64()),seated,eligible,hasOnFoot,index,selected,retuning,
+                    int(state[7]),stereo?"headgear":personal?"portable":portable.waiting()?"pending":"vehicle-only",foot.isManual(),gain.left>0||gain.right>0);
+                const auto used=std::strlen(line);
+                std::snprintf(line+used,sizeof(line)-used," veto=%s hardMute=%d",
+                    veto==3?"portable-off":veto==2?"power-off":veto==1?"other-station":"none",stoppedPortable);
+                logLine(line);lastFoot=state;
+            }
+        }
         if (powerSuppressed && !lastPowerSuppressed) {
             logLine(seated ? "[RadioSpatial] Stock vehicle radio predicate blocked cabin playback."
                            : "[RadioSpatial] Stock vehicle radio predicate blocked exterior playback.");
@@ -475,14 +624,15 @@ void trial() {
         const bool dialogue = audible && canReadDialogue &&
             (vehicle_position::call<uint32_t>(dialogueNative, 0ull) & 0xff) != 0;
         const bool cinematic = audible && canReadCinematic && (call(cinematicNative) & 0xff) != 0;
-        publishSpatial(*spatial, gain, seated, dialogue, cinematic, receiverOff);
+        publishSpatial(*spatial, gain, seated || stereo, dialogue, cinematic, receiverOff || stoppedPortable,portable.active() && audible);
         if (bridge) {
             metadata_preview::diagnosticSelected.store(selected, std::memory_order_relaxed);
-            metadata_preview::queueTrackChange(*bridge, selected && seated && !receiverOff);
+            metadata_preview::queueTrackChange(*bridge, (portable.active() || (selected && (seated || personal))) && !receiverOff);
             const bool active = gain.left > 0 || gain.right > 0;
-            // Bit 0 is audible (including exterior); bit 1 is a committed cabin tune-in.
-            const bool tuned = selected && seated && !retuning && !receiverOff && active;
-            InterlockedExchange(&bridge->active, (active ? 1 : 0) | (tuned ? 2 : 0));
+            // Bit 1 requests Play for a deliberate tune-in, not a passing car.
+            const bool tuned = active && (personal || (selected && seated && !retuning && !receiverOff));
+            InterlockedExchange(&bridge->active, (active ? 1 : 0) | (tuned ? 2 : 0) |
+                (portable.active()?4:0) | (stoppedPortable?8:0));
             InterlockedExchange64(&bridge->tick, static_cast<LONG64>(GetTickCount64()));
             if (active && showRadioPopups) showNowPlaying(*bridge, displayedSequence);
             else if (!selected) displayedSequence = 0;

@@ -11,8 +11,8 @@ using System.Diagnostics;
 using System.Collections.Generic;
 [assembly: AssemblyTitle("YouTube Music Radio Setup")]
 [assembly: AssemblyProduct("YouTube Music Radio for LARP")]
-[assembly: AssemblyVersion("1.2.0.12")]
-[assembly: AssemblyInformationalVersion("1.2.0-alpha.12")]
+[assembly: AssemblyVersion("1.2.0.17")]
+[assembly: AssemblyInformationalVersion("1.2.0-alpha.17")]
 
 sealed class Setup : Form {
     static string preference=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),

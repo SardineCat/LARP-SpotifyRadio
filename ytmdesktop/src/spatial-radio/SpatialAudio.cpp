@@ -273,6 +273,8 @@ int checkYTMusicRoute(AudioRouting& routing, SpatialBridge* spatial, HANDLE game
         }
         if (SUCCEEDED(status)) status = audioStep("XAudio2.Start", source->Start());
         if (SUCCEEDED(status)) std::printf("Spatial YTMusic active: verified alternate source and main Windows output.\n");
+        if (SUCCEEDED(status) && spatial && (InterlockedCompareExchange(&spatial->mode,0,0)&portableMode))
+            std::printf("[portable audio] route ready t=%llu\n",GetTickCount64());
         std::array<std::array<short, 16384>, 4> buffers{};
         ytmusic_radio::StereoGain previous{};
         const auto settings = ytmusic_radio::SpatialSettings::load();
@@ -462,7 +464,7 @@ int main(int argc, char** argv) {
     FILE* output = nullptr;
     if (_wfreopen_s(&output, logPath.c_str(), L"w", stdout)) return 1;
     setvbuf(stdout, nullptr, _IONBF, 0);
-    std::printf("YouTube Music Radio 1.2.0-alpha.9\n");
+    std::printf("YouTube Music Radio 1.2.0-alpha.17\n");
     if (FAILED(audioStep("RoInitialize", RoInitialize(RO_INIT_MULTITHREADED)))) return 1;
     if (argc == 2 && std::string_view(argv[1]) == "--self-test-spatial") {
         const bool callback = checkCallback();
@@ -521,9 +523,26 @@ int main(int argc, char** argv) {
         if (owner && GetLastError() != ERROR_ALREADY_EXISTS) {
             AudioRouting routing(ini.c_str());
             int previousStatus = 0;
+            ULONGLONG burst=0;
             while (WaitForSingleObject(game, 0) == WAIT_TIMEOUT) {
+                const bool portable=(InterlockedCompareExchange(&spatial->mode,0,0)&portableMode)!=0;
+                if(portable && !burst) {
+                    burst=GetTickCount64();
+                    std::printf("[portable audio] checking route t=%llu\n",burst);
+                }
+                if(!portable) burst=0;
                 checkYTMusicRoute(routing, spatial, game, previousStatus);
-                if (WaitForSingleObject(game, 2000) != WAIT_TIMEOUT) break;
+                // Wake a sleeping retry loop on a portable tune-in. Still verify
+                // the exclusive YTMDesktop route on every attempt.
+                const DWORD delay=portable && GetTickCount64()-burst<3000 ? 100 : 2000;
+                bool wasActive=portable;
+                for(DWORD waited=0;waited<delay;waited+=50) {
+                    if(WaitForSingleObject(game,50)!=WAIT_TIMEOUT)break;
+                    const bool active=(InterlockedCompareExchange(&spatial->mode,0,0)&portableMode)!=0;
+                    if(active && !wasActive)break;
+                    if(!active)burst=0;
+                    wasActive=active;
+                }
             }
         }
         if (owner) CloseHandle(owner);

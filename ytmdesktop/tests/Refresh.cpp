@@ -5,6 +5,7 @@
 #include <cstring>
 #include <cstdint>
 #include <string>
+#include "../src/spatial-radio/OnFoot.h"
 using LONG=long;
 using ULONGLONG=unsigned long long;
 ULONGLONG clockMs=1000;
@@ -67,7 +68,18 @@ int main(){
     title=artist="";menuRebound=true;tick(true);assert(title=="Track4" && artist=="Artist4");
     title="old";clockMs+=500;tick(true);assert(title=="Track4" && writes==7);
     clockMs+=500;tick(true);assert(writes==7);
+    ytmusic_radio::PortableSelector speaker;
+    speaker.update(100,true,false,false);
+    speaker.update(1000,true,true,false);
+    assert(speaker.update(1687,true,true,false));
+    previewSlot=0;
     label="Other";bridge.sequence=6;tick(true);assert(writes==7);
+    assert(portableVeto==1);
+    speaker.update(36906,true,!portableVeto,false);assert(!speaker.active());
+    stationUpdate(true);
+    speaker.update(68906,true,!portableVeto,false);
+    assert(speaker.update(69625,true,!portableVeto,false));
+    previewSlot=UINT32_MAX;
     label=ytMusicLabel;receiverOff=true;tick(false);assert(writes==7);
     receiverOff=false;tick(true);assert(title=="Track6" && artist=="Artist6");
     bridge.sequence=7;tick(true);assert(writes==9);
@@ -82,6 +94,10 @@ int main(){
     titleIndex=99;artistIndex=98;bridge.sequence=12;tick(true);
     assert(title=="Track12" && artist=="Artist12");
     put(ids[1]+0x12c,radioOffStyle);bridge.sequence=14;tick(true);
+    assert(portableVeto==2);
+    speaker.update(70100,true,!portableVeto,false);assert(!speaker.active());
+    stationUpdate(true);assert(portableVeto==2);
+    powerUpdate(false);
     assert(title=="Track12" && artist=="Artist12");
     put(ids[1]+0x12c,0);clockMs+=250;tick(true);
     assert(title=="Track14" && artist=="Artist14");
@@ -127,6 +143,11 @@ int main(){
     assert(drawnTitle=="Track42" && drawnArtist=="Artist42");
     assert(!settingText && !refreshingWidget);
     puts("Cached display: combined and split, no double dispatch, unchanged track bypass PASS");
-    puts("Unrelated layout first, stale slot recovery, off style guard PASS");
+    stationUpdate(false);assert(portableVeto==1);
+    powerUpdate(false);assert(portableVeto==1);
+    stationUpdate(true);assert(portableVeto==0);
+    powerUpdate(true);stationUpdate(true);assert(portableVeto==2);
+    powerUpdate(false);assert(portableVeto==0);
+    puts("Unrelated layout first, stale slot recovery, off style and portable veto PASS");
     puts("Initial tune, skip, reopen, overwrite, unchanged, other station, off, odd sequence, missing widgets PASS");
 }

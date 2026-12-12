@@ -11,15 +11,16 @@ struct SpatialBridge {
 };
 
 inline constexpr LONG receiverOffMode = 8;
+inline constexpr LONG portableMode = 16;
 
 inline void publishSpatial(SpatialBridge& bridge, ytmusic_radio::StereoGain gain, bool cabin, bool dialogue, bool cinematic,
-                           bool receiverOff) {
+                           bool receiverOff,bool portable=false) {
     LONG64 bits = 0;
     static_assert(sizeof(bits) == sizeof(gain));
     std::memcpy(&bits, &gain, sizeof(bits));
     InterlockedExchange64(&bridge.stereo, bits);
     InterlockedExchange(&bridge.mode, (cabin ? 1 : 0) | (dialogue ? 2 : 0) | (cinematic ? 4 : 0) |
-                        (receiverOff ? receiverOffMode : 0));
+                        (receiverOff ? receiverOffMode : 0) | (portable ? portableMode : 0));
     InterlockedExchange64(&bridge.tick, static_cast<LONG64>(GetTickCount64()));
 }
 

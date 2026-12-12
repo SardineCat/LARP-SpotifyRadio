@@ -22,6 +22,17 @@ SetRaw setRaw = nullptr;
 volatile LONG reported = 0;
 std::atomic<const DesktopBridge*> desktop{nullptr};
 std::atomic<bool> receiverOff{false};
+std::atomic<int> portableVolume{0};
+void observeVolume(uintptr_t widget) {
+    uintptr_t raw=0;
+    if (!read(widget+0x190,raw) || !raw) return;
+    char label[128]{};
+    SIZE_T got=0;
+    ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(raw),label,sizeof(label)-1,&got);
+    if(!got || !std::memchr(label,0,got)) return;
+    const int level=ytmusic_radio::volumeLevel(label);
+    if(level) portableVolume.store(level);
+}
 std::atomic<uint32_t> mediaIndex{UINT32_MAX}, titleIndex{UINT32_MAX}, artistIndex{UINT32_MAX};
 thread_local bool settingText = false;
 thread_local uintptr_t refreshingWidget = 0;
@@ -127,17 +138,28 @@ void update(uintptr_t widget, const uint32_t* property) {
     uint32_t scope = 0, name = 0;
     uintptr_t vtable = 0;
     if (!read(widget + 0x134, name) ||
-        (name != mediaTitle && name != songTitle && name != artistName) ||
         !read(widget, vtable) || vtable != gameBase + textClass ||
         !read(widget + 0x80, scope) || scope != screenId) {
         original(widget, property);
         return;
     }
 
+    if (name != mediaTitle && name != songTitle && name != artistName) {
+        original(widget,property);
+        if (*property==rawProperty || *property==textProperty) {
+            const int prompt=rawEquals(widget,"Turn On",true)?1:rawEquals(widget,"Turn Off",true)?2:0;
+            if(!prompt) observeVolume(widget);
+            if (prompt && powerPrompt.exchange(prompt)!=prompt)
+                logLine(prompt==1?"[YTMusicPower] prompt=turn-on":"[YTMusicPower] prompt=turn-off");
+        }
+        return;
+    }
     const bool stationNameUpdate = name == mediaTitle && *property == rawProperty;
     const bool replaceLabel = stationNameUpdate && isStockWkttLabel(widget);
     if (stationNameUpdate) {
         ytMusicBatch = replaceLabel || rawEquals(widget, ytMusicLabel, true);
+        stationUpdate(ytMusicBatch);
+        if (ytMusicBatch) radioLayoutTime.store(GetTickCount64());
         uint32_t slot = UINT32_MAX;
         if (ytMusicBatch && !read(widget + 0x130, slot)) slot = UINT32_MAX;
         previewSlot.store(slot, std::memory_order_relaxed);
@@ -170,6 +192,11 @@ void update(uintptr_t widget, const uint32_t* property) {
     const bool preview = ytMusicBatch && now - labelTime <= 100;
     original(widget, property);
     const bool isTitle = name == songTitle;
+    // Power may change without a new station label, outside the 100 ms batch.
+    if (isTitle && previewSlot.load()!=UINT32_MAX && (*property==styleProperty || preview)) {
+        uint32_t style=0;
+        if (read(widget+0x12c,style)) powerUpdate(style==radioOffStyle);
+    }
     if (!preview) {
         if (*property == textProperty && diagnosticSelected.load(std::memory_order_relaxed))
             traceUi(isTitle ? UiEvent::TitleBatch : UiEvent::ArtistBatch, bridgeSequence(),

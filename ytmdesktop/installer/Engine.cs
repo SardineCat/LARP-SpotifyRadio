@@ -1,4 +1,4 @@
-// YouTube Music Radio for LARP, installer 1.2.0-alpha.12, GPL-3.0-or-later.
+// YouTube Music Radio for LARP, installer 1.2.0-alpha.17, GPL-3.0-or-later.
 using System;
 using System.IO;
 using System.Text;
@@ -11,7 +11,7 @@ using System.Text.RegularExpressions;
 using System.Globalization;
 
 sealed class Engine {
-    internal const string Version="1.2.0-alpha.12";
+    internal const string Version="1.2.0-alpha.17";
     string PopupFlag {get{return Path.Combine(Mods,"YTMusicRadio.popups.enabled");}}
     internal bool Popups {get{return File.Exists(PopupFlag);}}
     internal bool EnablePopups;
@@ -92,6 +92,12 @@ sealed class Engine {
     }
     static bool Known(string name,string digest){
         return Digest(Data(name))==digest ||
+            (name==Plugin && digest=="7312dda41856306f3a3f0a5750504aff67c1ed435e91144219f9cdb37fd522ac") ||
+            (name==Metadata && digest=="4ca5161c27ad4381a3f4b1c159e314b8518f25c9a779bc6f687a20d212a65e12") ||
+            (name==Plugin && digest=="654045915cd652c838c4f284b0b462aa30df1a92a8eeeedc8dee0c61c3ff5a9a") ||
+            (name==Plugin && digest=="973a25878416e3e646c2daaec00c91ffbc756b2b11281e650a5130d9da04e768") ||
+            (name==Plugin && digest=="082ef63719b5d9b5ab87822ce6e6a7677cad6a96eef45051256a1e57a0471f51") ||
+            (name==Plugin && digest=="43f88ea79a96607d15e7428d373b751e0168093b0232dddcbfd90a922329964f") ||
             (name==Plugin && digest=="1faae59af51ac1853ee415f135d4d7eafa6ce9ec54a4186d14f1d517a806f66a") ||
             (name==Metadata && digest=="3ea93ecb5f445ccda1fb634ee9a5e781ec2cc1faf1cfa5ff85514a76b0876465") ||
             (name==Plugin && digest=="c25d67f2ab32cc4a3fccc0155b149ca5e369b607718907fd573c3e951d9966a3") ||
@@ -299,16 +305,16 @@ sealed class Engine {
             return proc.ExitCode;
         }
     }
-    void MetadataReport(StringBuilder b,string name,string pattern){
-        b.AppendLine("== "+name+" (metadata only) ==");
+    void MetadataReport(StringBuilder b,string name,string pattern,bool routing=false){
+        b.AppendLine("== "+name+(routing?" (radio routing) ==":" (metadata only) =="));
         try{
             using(var f=new FileStream(Path.Combine(Mods,name),FileMode.Open,FileAccess.Read,FileShare.ReadWrite)){
                 f.Position=Math.Max(0,f.Length-524288);
                 using(var r=new StreamReader(f)){
                     var lines=r.ReadToEnd().Split('\n').Select(l=>Regex.Match(l,pattern))
                         .Where(m=>m.Success).Select(m=>m.Value.Trim()).ToArray();
-                    if(lines.Length==0)b.AppendLine("No matching metadata events.");
-                    if(name=="ViceHook.log")lines=lines.Reverse().Distinct().Reverse().ToArray();
+                    if(lines.Length==0)b.AppendLine("No matching events.");
+                    if(!routing && name=="ViceHook.log")lines=lines.Reverse().Distinct().Reverse().ToArray();
                     foreach(var line in lines.Skip(Math.Max(0,lines.Length-160)))b.AppendLine(line);
                 }
             }
@@ -324,6 +330,9 @@ sealed class Engine {
         }
         b.AppendLine("Artwork receipt: "+HasArt);
         b.AppendLine("Play on tune-in: "+AutoPlay);
+        MetadataReport(b,"YTMusicRadioDesktop.log",@"Portable stop: (?:accepted|not confirmed|unavailable|failed)\.",true);
+        MetadataReport(b,"ViceHook.log",@"\[(?:YTMusicFoot|YTMusicPower|YTMusicVolume|RadioEntryDiag)\][^\r\n]{0,360}",true);
+        MetadataReport(b,"YTMusicSpatialAudio.log",@"\[portable audio\] [^\r\n]{0,100}",true);
         MetadataReport(b,"YTMusicRadioDesktop.log",@"Tune-in: (?:Play accepted|Play not confirmed|already playing|no YTMDesktop session|Play unavailable)\.|YTMusic pause control (?:unavailable|failed|initialization timed out)");
         MetadataReport(b,"YTMusicRadioDesktop.log",@"Published seq=\d+ titleBytes=\d+ artistBytes=\d+|GSMTC sessions total=\d+ ytMusic=\d+|GSMTC metadata unchanged seq=\d+|Falling back to YTMDesktop window titles only|YTMusic metadata (?:read failed|unavailable|initialization timed out|read timed out)|Connected to LARP native radio station");
         MetadataReport(b,"ViceHook.log",@"\[YTMusicMetadata(?:Preview|Diag)\][^\r\n]{0,200}");

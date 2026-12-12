@@ -25,7 +25,7 @@ exit /b %BUILD_RESULT%
 
 :compile
 lib /nologo /machine:x64 "/def:%SOURCES%\radio-trial\ViceHook.def" /out:ViceHook.lib || exit /b 1
-cl /nologo /W4 /EHsc /std:c++17 /O2 /MT /LD "%SOURCES%\radio-trial\RadioTrial.cpp" ViceHook.lib /link /OUT:mods\zYTMusicRadioTrial.dll || exit /b 1
+cl /nologo /W4 /EHsc /std:c++17 /O2 /MT /LD "%SOURCES%\radio-trial\RadioTrial.cpp" ViceHook.lib user32.lib xinput.lib winmm.lib /link /OUT:mods\zYTMusicRadioTrial.dll || exit /b 1
 cl /nologo /W4 /EHsc /std:c++17 /O2 /MT "%SOURCES%\spatial-radio\SpatialAudio.cpp" /link /OUT:mods\YTMusicSpatialAudio.exe /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup xaudio2.lib mmdevapi.lib ole32.lib runtimeobject.lib || exit /b 1
 "%DOTNETFX%\csc.exe" /nologo /warnaserror /target:winexe /optimize+ /platform:x64 /out:mods\YTMusicRadioMetadata.exe "/r:%WINMD%" "/r:%DOTNETFX%\System.Runtime.dll" "/r:%DOTNETFX%\System.Runtime.WindowsRuntime.dll" "/r:%DOTNETFX%\System.Runtime.InteropServices.WindowsRuntime.dll" "%SOURCES%\radio-trial\RadioDesktop.cs" || exit /b 1
 copy /y "..\config\YTMusicRadio.ini" "mods\YTMusicRadio.ini" >nul || exit /b 1

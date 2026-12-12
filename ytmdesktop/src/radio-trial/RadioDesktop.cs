@@ -35,8 +35,9 @@ internal static class RadioDesktop {
     sealed class TuneIn {
         int samples;
         bool latched;
-        internal bool Step(bool cabin,bool blocked) {
+        internal bool Step(bool cabin,bool blocked,bool portable=false) {
             if(blocked)return false;
+            if(portable && cabin && !latched){samples=2;latched=true;return true;}
             samples=cabin?Math.Min(2,Math.Max(0,samples)+1):Math.Max(-2,Math.Min(0,samples)-1);
             if(samples==-2)latched=false;
             if(samples!=2||latched)return false;
@@ -121,6 +122,7 @@ internal static class RadioDesktop {
             if(!request.Wait(4000)) { Note("YTMusic pause control initialization timed out.");return; }
             var manager=request.Result;
             GlobalSystemMediaTransportControlsSession owner=null;
+            GlobalSystemMediaTransportControlsSession portableOwner=null;
             Task<bool> pendingPause=null;
             bool inMenu=false, sawPaused=false;
             bool autoPlay=!File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"YTMusicRadio.autoplay.disabled"));
@@ -162,8 +164,24 @@ internal static class RadioDesktop {
                         continue;
                     }
 
-                    bool cabin=(view.ReadInt32(4)&2)!=0 && PlayingStation(view,GetTickCount64());
-                    if(autoPlay && tune.Step(cabin,inMenu)) {
+                    int routing=view.ReadInt32(4);
+                    if(portableOwner!=null && (routing&4)==0) {
+                        var prior=portableOwner;
+                        portableOwner=null;
+                        if((routing&11)==8 && !inMenu && manager.GetSessions().Contains(prior)) {
+                            try {
+                                var playback=prior.GetPlaybackInfo();
+                                if(playback.PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing &&
+                                    playback.Controls.IsPauseEnabled && (view.ReadInt32(4)&15)==8) {
+                                    var pause=prior.TryPauseAsync().AsTask();
+                                    Note(pause.Wait(1000)&&pause.Result?"Portable stop: accepted.":"Portable stop: not confirmed.");
+                                } else Note("Portable stop: unavailable.");
+                            } catch {Note("Portable stop: failed.");}
+                            tune=new TuneIn();
+                        }
+                    }
+                    bool cabin=(routing&2)!=0 && PlayingStation(view,GetTickCount64());
+                    if(autoPlay && tune.Step(cabin,inMenu,(routing&4)!=0)) {
                         var player=ActivePlayer(manager);
                         if(player==null){Note("Tune-in: no YTMDesktop session.");continue;}
                         var state=player.GetPlaybackInfo();
@@ -177,7 +195,9 @@ internal static class RadioDesktop {
                         }
                         if(view.ReadInt32(28)==2 || (view.ReadInt32(4)&2)==0 || stop.WaitOne(0))continue;
                         var play=player.TryPlayAsync().AsTask();
-                        Note(play.Wait(1000)&&play.Result?"Tune-in: Play accepted.":"Tune-in: Play not confirmed.");
+                        bool started=play.Wait(1000)&&play.Result;
+                        if(started && (routing&4)!=0)portableOwner=player;
+                        Note(started?"Tune-in: Play accepted.":"Tune-in: Play not confirmed.");
                         continue;
                     }
                     if(!entered)continue;
@@ -407,6 +427,9 @@ internal static class RadioDesktop {
             if(tune.Step(true,true)||tune.Step(true,false)||!tune.Step(true,false)||
                tune.Step(true,false)||tune.Step(false,false)||tune.Step(true,false)||tune.Step(true,false)||
                tune.Step(false,false)||tune.Step(false,false)||tune.Step(true,false)||!tune.Step(true,false))return 18;
+            var portableTune=new TuneIn();
+            if(portableTune.Step(true,true,true)||!portableTune.Step(true,false,true)||
+                portableTune.Step(true,false,true))return 21;
             view.Write(4,3);
             if(!PlayingStation(view,1050))return 19;
             view.Write(4,1);
