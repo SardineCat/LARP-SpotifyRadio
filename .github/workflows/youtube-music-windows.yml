@@ -1,0 +1,61 @@
+name: YouTube Music Radio Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - automation/youtube-music-windows-build
+    paths:
+      - '.github/workflows/youtube-music-windows.yml'
+      - 'youtube-music/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compile and package YouTube Music Radio
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate YouTube Music sources
+        run: |
+          if (!(Test-Path 'youtube-music/build.cmd')) {
+            throw 'Missing youtube-music/build.cmd. Add the alpha.21/alpha.22 YouTube Music source before building. The Spotify build.cmd must not be used.'
+          }
+          if (!(Test-Path 'youtube-music/installer/build.cmd')) {
+            throw 'Missing youtube-music/installer/build.cmd. Add the YouTube Music installer source first.'
+          }
+
+      - name: Initialize Visual Studio x64 build tools
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" && cd youtube-music && call build.cmd
+
+      - name: Compile installer
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" && cd youtube-music && call installer\build.cmd
+
+      - name: Confirm built installer exists
+        run: |
+          $files = @(Get-ChildItem -Path youtube-music -Recurse -Filter 'YTMusicRadioSetup.exe' -File)
+          if ($files.Count -ne 1) {
+            throw "Expected exactly one compiled YTMusicRadioSetup.exe; found $($files.Count)."
+          }
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Copy-Item $files[0].FullName 'dist/YTMusicRadioSetup.exe'
+          Get-FileHash 'dist/YTMusicRadioSetup.exe' -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  YTMusicRadioSetup.exe" } |
+            Set-Content 'dist/SHA256SUMS.txt'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YouTube-Music-Radio-Windows-Installer
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
