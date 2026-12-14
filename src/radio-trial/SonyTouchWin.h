@@ -22,6 +22,7 @@ class SonyTouchReader {
         void reset(){gesture.reset();discard=pending;if(file!=INVALID_HANDLE_VALUE)HidD_FlushQueue(file);}
     } devices[4];
     uint64_t last=0,nextScan=0;
+    bool wasAllowed=false;
     void discover(){
         GUID guid{};HidD_GetHidGuid(&guid);
         HDEVINFO list=SetupDiGetClassDevsW(&guid,nullptr,nullptr,DIGCF_PRESENT|DIGCF_DEVICEINTERFACE);
@@ -55,14 +56,18 @@ class SonyTouchReader {
         SetupDiDestroyDeviceInfoList(list);
     }
 public:
+    void reset(){
+        last=0;wasAllowed=false;
+        for(auto& d:devices)d.reset();
+    }
     int poll(uint64_t now,bool allow){
-        if(!last||now-last>200)for(auto& d:devices)d.reset();
-        last=now;
-        if(allow&&now>=nextScan){nextScan=now+5000;discover();}
+        if(!last||now-last>200||wasAllowed!=allow)for(auto& d:devices)d.reset();
+        last=now;wasAllowed=allow;
+        if(!allow)return 0; // No polling or enumeration while playback is ineligible.
+        if(now>=nextScan){nextScan=now+5000;discover();}
         int result=0;
         for(auto& d:devices){
             if(d.file==INVALID_HANDLE_VALUE)continue;
-            if(!allow)d.gesture.reset();
             for(unsigned i=0;i<16;++i){
                 DWORD got=0;
                 if(d.pending){

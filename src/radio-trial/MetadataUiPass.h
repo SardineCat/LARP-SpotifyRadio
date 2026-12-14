@@ -73,9 +73,10 @@ uintptr_t liveText(LiveRegistry registry, uint32_t index, uint32_t expectedName)
     uint32_t actualIndex = 0, name = 0;
     const size_t offset = static_cast<size_t>(index) * sizeof(uintptr_t);
     if (!registry.slots || index >= registry.count || offset > UINTPTR_MAX - registry.slots ||
-        !read(registry.slots + offset, widget) ||
-        !radioTextName(widget, name) || name != expectedName ||
-        !read(widget + 0x130, actualIndex) || actualIndex != index) return 0;
+        !read(registry.slots + offset, widget) || !widget ||
+        !read(widget + 0x134, name) || name != expectedName ||
+        !read(widget + 0x130, actualIndex) || actualIndex != index ||
+        !radioTextName(widget, name)) return 0;
     return widget;
 }
 
@@ -89,11 +90,28 @@ LiveField recoverField(LiveRegistry registry, uint32_t name) {
     // Match PR #5: the bound limits discovery scans, not verified index lookups.
     if (registry.count > 4096) return {0, UINT32_MAX, "scan-limit"};
     LiveField found{};
-    for (uint32_t i = 0; i < registry.count; ++i) {
-        const auto widget = liveText(registry, i, name);
-        if (!widget) continue;
-        if (found.widget) return {0, UINT32_MAX, "ambiguous"};
-        found = {widget, i, "recovered"};
+    // Read bounded blocks of slots instead of making one kernel read per slot.
+    // Each candidate is still revalidated against the live registry before use.
+    constexpr uint32_t blockSize = 64;
+    for (uint32_t start = 0; start < registry.count; start += blockSize) {
+        uintptr_t slots[blockSize]{};
+        const auto count = (std::min)(blockSize, registry.count - start);
+        SIZE_T got = 0;
+        const auto offset = static_cast<size_t>(start) * sizeof(uintptr_t);
+        const bool bulk = offset <= UINTPTR_MAX-registry.slots &&
+            ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(registry.slots+offset),
+                slots, count*sizeof(uintptr_t), &got) && got == count*sizeof(uintptr_t);
+        for (uint32_t j=0; j<count; ++j) {
+            if (bulk) {
+                uint32_t candidate = 0;
+                if (!slots[j] || !read(slots[j]+0x134,candidate) || candidate!=name) continue;
+            }
+            const uint32_t i = start+j;
+            const auto widget = liveText(registry, i, name);
+            if (!widget) continue;
+            if (found.widget) return {0, UINT32_MAX, "ambiguous"};
+            found = {widget, i, "recovered"};
+        }
     }
     return found;
 }
@@ -145,6 +163,14 @@ void singleLine(char (&song)[textCapacity], const char* performer) {
     std::memcpy(song + titleBytes, " - ", 3);
     std::memcpy(song + titleBytes + 3, performer, artistBytes);
     song[titleBytes + 3 + artistBytes] = 0;
+}
+
+void composeTrackTitle(char (&value)[textCapacity], const TrackMetadata& track, bool single, bool hints) {
+    std::memcpy(value, track.title, textCapacity);
+    if (single) {
+        if (!native_track_prompt::hasArtistSuffix(value, track.artist)) singleLine(value, track.artist);
+    } else native_track_prompt::separateArtist(value, track.artist);
+    native_track_prompt::prepend(value, hints);
 }
 
 struct LayoutCheck {
@@ -233,16 +259,9 @@ void refreshTrack(uintptr_t context, const DesktopBridge* bridge, LONG sequence,
         return;
     }
     char titleValue[textCapacity]{};
-    std::memcpy(titleValue, track->title, textCapacity);
-    if (single) {
-        const auto originalLength=std::strlen(titleValue);
-        native_track_prompt::separateArtist(titleValue, track->artist);
-        if (std::strlen(titleValue)==originalLength) singleLine(titleValue, track->artist);
-        else std::memcpy(titleValue, track->title, textCapacity);
-    } else native_track_prompt::separateArtist(titleValue, track->artist);
     const bool hints = nativeTrackHints.load(std::memory_order_relaxed) &&
         nativeTrackController.load(std::memory_order_relaxed) && watchSelector.load(std::memory_order_relaxed);
-    native_track_prompt::prepend(titleValue, hints);
+    composeTrackTitle(titleValue, *track, single, hints);
     if (compareText(title.widget, titleValue) == TextMatch::Unavailable ||
         (artist.widget && compareText(artist.widget, track->artist) == TextMatch::Unavailable)) {
         traceLayout(TracePoint::TextStorage, sequence, "text buffer unreadable", registry, label, title, artist);
@@ -344,14 +363,7 @@ void layoutPass(uintptr_t context) {
     const auto title = liveText(registry, check.title, songTitle);
     const auto artist = check.single ? uintptr_t{} : liveText(registry, check.artist, artistName);
     char expectedTitle[textCapacity]{};
-    std::memcpy(expectedTitle, track->title, textCapacity);
-    if (check.single) {
-        const auto originalLength=std::strlen(expectedTitle);
-        native_track_prompt::separateArtist(expectedTitle, track->artist);
-        if (std::strlen(expectedTitle)==originalLength) singleLine(expectedTitle, track->artist);
-        else std::memcpy(expectedTitle, track->title, textCapacity);
-    } else native_track_prompt::separateArtist(expectedTitle, track->artist);
-    native_track_prompt::prepend(expectedTitle, check.hints);
+    composeTrackTitle(expectedTitle, *track, check.single, check.hints);
     const int titleVisible = title ? int(rawEquals(title, expectedTitle)) : -1;
     const int artistVisible = check.single ? -1 : artist ? int(rawEquals(artist, track->artist)) : -1;
     static thread_local LONG lastVisibleSequence = 0;

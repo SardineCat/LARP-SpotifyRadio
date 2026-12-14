@@ -51,12 +51,12 @@ struct ControlInput {
         return pressed;
     }
 
-    unsigned pollTrack(DWORD pid, bool selectorOpen) {
+    unsigned pollTrack(DWORD pid, bool selectorOpen, bool padSampled=false, WORD sampledPad=0) {
         if (!enabled || !selectorOpen || !foreground(pid)) {
             selectorReady = false;
             return 0;
         }
-        const WORD pad = radioNextPad || radioPreviousPad ? currentPad() : 0;
+        const WORD pad = radioNextPad || radioPreviousPad ? (padSampled ? sampledPad : currentPad()) : 0;
         unsigned track = 0;
         if (down(keys[1]) || held(pad, radioNextPad)) track |= 2;
         if (down(keys[2]) || held(pad, radioPreviousPad)) track |= 4;

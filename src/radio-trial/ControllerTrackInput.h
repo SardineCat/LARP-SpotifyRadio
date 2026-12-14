@@ -14,11 +14,13 @@ class Input {
     TrackEdge edge;
     PadChoice choice;
     unsigned device=UINT32_MAX, held=0;
+    WORD firstXboxButtons=0;
 public:
     bool connected()const{return device!=UINT32_MAX;}
     bool down()const{return held!=0;}
+    WORD legacyPad()const{return firstXboxButtons;}
     int poll(uint64_t now,bool allow){
-        if(!allow){edge.reset();latch.reset();held=0;device=UINT32_MAX;choice.device=UINT32_MAX;return 0;}
+        if(!allow){edge.reset();latch.reset();held=0;firstXboxButtons=0;device=UINT32_MAX;choice.device=UINT32_MAX;return 0;}
         XINPUT_STATE xbox[4]{};JOYINFOEX sony[16]{};
         bool presentX[4]{},presentS[16]{};
         unsigned firstX=UINT32_MAX,firstS=UINT32_MAX,activeX=UINT32_MAX,activeS=UINT32_MAX;
@@ -29,6 +31,7 @@ public:
             if(old.present&&old.packet!=xbox[i].dwPacketNumber)activeX=i;
             old.present=true;old.packet=xbox[i].dwPacketNumber;
         }
+        firstXboxButtons=firstX<4?xbox[firstX].Gamepad.wButtons:0;
         const auto count=joyGetNumDevs(); const auto n=count<16?count:16;
         if(now>=nextScan){
             nextScan=now+1000;

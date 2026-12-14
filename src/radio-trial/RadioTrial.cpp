@@ -489,6 +489,7 @@ void trial() {
     // Stable buffers for overlapped reads, matching the process-lifetime native hooks.
     auto* touch=swipesEnabled?new controller_track::SonyTouchReader():nullptr;
     uint64_t lastTrackInput=0;
+    unsigned touchOwner=0;
     const DWORD pid = GetCurrentProcessId();
     const auto pidText = std::to_wstring(pid);
     const bool folderSource = sourceMode == AudioSource::Mode::Folder;
@@ -723,7 +724,7 @@ void trial() {
             const bool focused=personal_radio_input::foreground();
             const int trigger=triggerInput.poll(inputNow,open&&focused&&triggersEnabled);
             metadata_preview::nativeTrackController.store(triggerInput.connected(),std::memory_order_relaxed);
-            unsigned pressed=trackControls.pollTrack(pid,open);
+            unsigned pressed=trackControls.pollTrack(pid,open,open&&focused&&triggersEnabled,triggerInput.legacyPad());
             if(trigger)pressed|=trigger>0?2u:4u;
             const bool playSwipe=swipesEnabled && gameplay && bridge &&
                 controller_track::playbackEligible(seated,selected,device==FootMode::Headgear,
@@ -731,14 +732,19 @@ void trial() {
                     receiverOff||headgearMuted||personal.poweredOff(),paused,cinematic);
             const bool allowSwipe=focused && (open||playSwipe) && !spatialPaused(*spatial) &&
                 bridge && InterlockedCompareExchange(&bridge->pauseStatus,0,0)==1;
+            const unsigned owner = allowSwipe ? (seated ? 1u : device==FootMode::Headgear ? 2u : 3u) : 0u;
+            if(touch && owner!=touchOwner){touch->reset();touchOwner=owner;}
             const int swipe=touch?touch->poll(inputNow,allowSwipe&&!triggerInput.down()&&!pressed&&
                 (!lastTrackInput||inputNow-lastTrackInput>=180)):0;
             if(swipe)pressed|=swipe>0?2u:4u;
-            const auto currentIndex=call(indexNative);
-            const bool currentStation=(currentIndex==spotifyIndex && selectedName(spotifyIndex)==spotifyKey) ||
-                (portableSelected && currentIndex==noStation);
-            if ((pressed==2||pressed==4) && (!lastTrackInput||inputNow-lastTrackInput>=180) &&
-                currentStation && (swipe?allowSwipe:ownSelectorOpen()) && focused) {
+            // Query the native tuner only when there is a real command to send.
+            bool currentStation=false;
+            if((pressed==2||pressed==4) && (!lastTrackInput||inputNow-lastTrackInput>=180) && focused) {
+                const auto currentIndex=call(indexNative);
+                currentStation=(currentIndex==spotifyIndex && selectedName(spotifyIndex)==spotifyKey) ||
+                    (portableSelected && currentIndex==noStation);
+            }
+            if (currentStation && (swipe?allowSwipe:ownSelectorOpen())) {
                 lastTrackInput=inputNow;
                 if(swipe)logLine(swipe>0?"[SpotifyControls] Sony swipe left: next.":"[SpotifyControls] Sony swipe right: previous.");
                 if (folderSource) {
@@ -764,9 +770,11 @@ void trial() {
             const auto sampledAt = GetTickCount64();
             if (sampledAt >= nextUpdate) break;
             const auto remaining = static_cast<DWORD>(nextUpdate - sampledAt);
-            scriptWait(open ? (std::min)(remaining, folder_radio::selectorInputInterval) : remaining);
+            scriptWait((open || allowSwipe) ? (std::min)(remaining, folder_radio::selectorInputInterval) : remaining);
         } while (!radioStopping.load() && GetTickCount64() < nextUpdate);
     }
+    metadata_preview::nativeTrackController.store(false, std::memory_order_relaxed);
+    if(touch)touch->reset();
     if (trackReady) CloseHandle(trackReady);
 }
 }

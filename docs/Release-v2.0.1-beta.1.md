@@ -1,6 +1,6 @@
 # Spotify Radio v2.0.1-beta.1 — development candidate
 
-Base: upstream v2.0.1 main commit 164c490f608a13cc44b1294089eb80f3d3ae4237. Port of the native action glyph, trigger and Sony touchpad work validated in SardineCat's standalone alpha.35 on DualSense Edge/ViceHook. This integration is **not yet Windows-built or in-game validated**. The original upstream Spotify, YTMDesktop, local playback, VISE and ViceHook paths remain intact; each combination needs independent testing.
+Base: upstream v2.0.1 main commit 164c490f608a13cc44b1294089eb80f3d3ae4237. Port of the native action glyph, trigger and Sony touchpad work validated in SardineCat's standalone alpha.35 on ViceHook; SardineCat subsequently confirmed Sony and Xbox controller hardware validation for the standalone baseline. This integration is **not yet Windows-built or in-game validated**. The original upstream Spotify, YTMDesktop, local playback, VISE and ViceHook paths remain intact; each combination needs independent testing.
 
 ## Changes
 - Native previous/next item action tokens rendered by the game in the existing LayoutRefresh song field. No external glyph overlay. Existing metadata remains intact if the line will not fit.
@@ -16,3 +16,10 @@ Run `build.cmd` from the repository root on Windows with Visual Studio x64 tools
 Test native visual rendering and actual navigation on all three receiver types, all three sources, both loaders and supported controller families. Check map, focus, pause, radio off, other stations, long titles, keyboard and simultaneous inputs, held triggers and device changes. Check update/uninstall from stock v2.0.1. The standalone alpha.35 test is evidence for the token format, not certification of this port.
 
 The game resolves the action tokens to artwork; no new proprietary game files or binaries are included. Retain all original credits and licenses.
+
+## Cleanup pass
+- Reuse the XInput sample for legacy selector buttons.
+- Native tuner query only on an actual command; short input polling only while a selector or eligible swipe session is active.
+- No idle HID enumeration; clear gesture state on eligibility and receiver transitions.
+- Bounded block reads for registry discovery, retaining per-candidate live validation; shared title composition before/after layout.
+- No benchmark claims: Windows profiling and cross-loader validation remain required.

@@ -14,9 +14,11 @@ template<std::size_t N> inline bool prepend(char (&text)[N], bool enabled) {
     std::memcpy(text,line,prefix);
     return true;
 }
-inline void separateArtist(char* title,const char* artist) {
+inline bool hasArtistSuffix(const char* title,const char* artist) {
     const auto t=std::strlen(title), a=std::strlen(artist);
-    if(a && t>a+3 && !std::memcmp(title+t-a-3," - ",3) && !std::strcmp(title+t-a,artist))
-        title[t-a-3]=0;
+    return a && t>a+3 && !std::memcmp(title+t-a-3," - ",3) && !std::strcmp(title+t-a,artist);
+}
+inline void separateArtist(char* title,const char* artist) {
+    if(hasArtistSuffix(title,artist)) title[std::strlen(title)-std::strlen(artist)-3]=0;
 }
 }
