@@ -28,6 +28,12 @@ Use Windows x64, the supported game's resources, and a runner with ViceHook or V
 | **YTMDesktop** | Install and open the supported desktop app. Assign its playback manually to an alternate, inaudible output and leave the app unmuted. Its desktop integration and controls depend on the available media session. Browser tabs are unsupported. |
 | **Local music** | Select a folder and optionally enable shuffle and subfolders. MP3, FLAC, WAV, M4A, AAC and WMA are supported when Windows Media Foundation can decode the file. No Internet, Spotify or alternate audio output is required. |
 
+## Build the beta installer (developers only)
+
+Extract the beta branch ZIP and double-click **`Build Installer.cmd`** in the root folder. Visual Studio with the C++ x64 tools and Windows SDK is required for building from source. The builder uses the bundled/cached official Node.js runtime, reuses a verified existing download when possible, or downloads the exact pinned runtime automatically. The first uncached build requires Internet access. No manual Node installation or terminal commands are needed.
+
+After the build and self-tests succeed, distribute only **`installer/dist/SpotifyRadioSetup.exe`**. It embeds the verified Node.js runtime, notices and installation engine, including automatic Sony touchpad launcher configuration. End users do not need the source builder, Node.js, Git or Visual Studio.
+
 ## Install, update or remove
 
 1. Download and verify the ZIP from the [v2.0.1 release](https://github.com/alexguale0508/LARP-SpotifyRadio/releases/tag/v2.0.1). Close the runner and Spotify Radio helpers, then open `SpotifyRadioSetup.exe`.

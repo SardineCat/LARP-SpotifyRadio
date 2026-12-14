@@ -15,3 +15,7 @@ game-dir.txt
 /installer/dist/
 /installer/build-*/
 /installer/verification-*/
+
+# Private verified build runtime (embedded in the distributed installer EXE).
+/installer/third-party/runtime/
+/installer/third-party/node.exe

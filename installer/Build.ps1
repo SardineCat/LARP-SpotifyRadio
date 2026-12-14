@@ -1,6 +1,6 @@
 param(
     [string]$StableSource = "$PSScriptRoot/..",
-    [string]$Node = (Get-Command node.exe).Source,
+    [string]$Node,
     [string]$TestTempRoot = $PSScriptRoot,
     [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9._-]*\.exe$')]
     [string]$OutputName = 'SpotifyRadioSetup.exe',
@@ -8,12 +8,8 @@ param(
     [string]$PreserveReleaseBinaries
 )
 $ErrorActionPreference = 'Stop'
-$record = (Get-Content -LiteralPath "$PSScriptRoot/third-party/Node-runtime.txt" -Raw).Trim() -split ' '
-if ((Get-FileHash -LiteralPath $Node).Hash -ne $record[1]) { throw 'Node binary does not match the verified runtime.' }
-$signature = Get-AuthenticodeSignature -FilePath $Node
-if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|,\s*)CN=OpenJS Foundation(,|$)') {
-    throw 'The bundled runtime must carry a valid OpenJS Foundation signature.'
-}
+. (Join-Path $PSScriptRoot 'Get-NodeRuntime.ps1')
+$Node = Resolve-VerifiedNodeRuntime -InstallerRoot $PSScriptRoot -RequestedNode $Node
 if ($PreserveReleaseBinaries) {
     if ($VerifyAudio) { throw 'Run audio verification independently when preserving published binaries.' }
     $preserved = (Resolve-Path -LiteralPath $PreserveReleaseBinaries).Path
@@ -63,6 +59,11 @@ foreach ($item in 'zSpotifyRadioTrial.dll','SpotifyRadioVise.asi','SpotifySpatia
 }
 Copy-Item -LiteralPath (Join-Path $sourceRoot 'config/SpotifyRadio.ini') -Destination "$payload/engine/mods"
 Copy-Item -LiteralPath $Node -Destination "$payload/node.exe"
+$runtimeRecord = (Get-Content -LiteralPath "$PSScriptRoot/third-party/Node-runtime.txt" -Raw).Trim() -split '\s+'
+if ((Get-FileHash -LiteralPath "$payload/node.exe" -Algorithm SHA256).Hash -ne $runtimeRecord[1]) {
+    throw 'The staged private Node.js runtime does not match the pinned SHA-256.'
+}
+Write-Host 'Verified Node.js runtime included in the installer payload.'
 Copy-Item -LiteralPath "$PSScriptRoot/third-party/NODE-LICENSE.txt" -Destination "$payload/NODE-LICENSE.txt"
 Copy-Item -LiteralPath "$PSScriptRoot/src/audio-setup.mjs" -Destination "$payload/engine/audio-setup.mjs"
 $build = (Resolve-Path -LiteralPath $build).Path
