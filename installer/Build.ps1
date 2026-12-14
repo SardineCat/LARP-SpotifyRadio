@@ -34,6 +34,8 @@ $build = Join-Path $PSScriptRoot ('build-' + [Guid]::NewGuid().ToString('N'))
 $payload = Join-Path $build 'payload'
 $null = New-Item -ItemType Directory -Path "$payload/engine","$PSScriptRoot/dist" -Force
 $sourceRoot = (Resolve-Path -LiteralPath $StableSource).Path
+& $Node (Join-Path $sourceRoot 'tools/verify-launcher-touchpad.mjs')
+if ($LASTEXITCODE -ne 0) { throw 'Launcher touchpad regression tests failed.' }
 if (!$PreserveReleaseBinaries) {
     Push-Location $sourceRoot
     try {
@@ -46,7 +48,7 @@ foreach ($item in 'Install.mjs','README.txt','INSTALL.txt','CREDITS.md','LICENSE
     Copy-Item -LiteralPath (Join-Path $sourceRoot $item) -Destination "$payload/engine"
 }
 $null = New-Item -ItemType Directory -Path "$payload/engine/tools"
-foreach ($item in 'setup-transaction.mjs','prepare-wktt-logo.mjs','reencode-chunk.mjs') {
+foreach ($item in 'setup-transaction.mjs','prepare-wktt-logo.mjs','reencode-chunk.mjs','launcher-touchpad.mjs') {
     Copy-Item -LiteralPath (Join-Path $sourceRoot "tools/$item") -Destination "$payload/engine/tools"
 }
 $assets = Join-Path $sourceRoot 'assets'

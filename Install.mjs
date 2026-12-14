@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { inflateSync } from 'node:zlib';
 import { prepareWkttLogo } from './tools/prepare-wktt-logo.mjs';
 import { reencodeChunk } from './tools/reencode-chunk.mjs';
+import { launcherPaths, planLauncherTouchpad } from './tools/launcher-touchpad.mjs';
 
 const packageRoot = path.dirname(fileURLToPath(import.meta.url));
 import { SetupTransaction, assertUnredirectedPaths, withLock, readJson, digest as hash, exists, check as assert } from './tools/setup-transaction.mjs';
@@ -249,6 +250,8 @@ export function recoveryPolicy(layout, game, resourceList = resources) {
     const inis = layout.options.allowed.map(folder => path.join(folder, config));
     managed.push(...layout.options.allowed.flatMap(folder =>
         [legacyPlugin, plugin, visePlugin, config, ...helpers, ...logs].map(name => path.join(folder, name))));
+    const launcher = launcherPaths(layout.root);
+    managed.push(launcher.file, launcher.backup);
     const originals = game ? gameFiles(game, resourceList) : [];
     if (game) managed.push(ownerFile(game), ...originals.map(item => item.file));
     return {managed, inis, originals};
@@ -388,6 +391,8 @@ export async function runSetup(action, layout, game, {
         const data = await storeJson(transaction, file, value, preparations);
         transaction.move(data.stage, file, hashText(data.content));
     };
+    const launcher = planLauncherTouchpad(action, root, manifest?.touchpadLauncher, transaction, preparations);
+    const verifyCommit = () => { beforeCommit(); launcher.verify(); };
     let artworkMessage = '';
     const refreshArtwork = async resourceHashes => {
         const item = targets.find(candidate => candidate.name === stationTexture);
@@ -442,7 +447,7 @@ export async function runSetup(action, layout, game, {
         const queue = await stageBinaries(transaction, targetMods, [config, ...helpers, pluginName], payload, hashes, preparations);
         const appliedMode = artworkMode(shared?.artworkMode);
         const state = {version: 2, loader, game, modsFolder: relativeMods(root, targetMods),
-            mods: hashes, patched, shared: true, artworkMode: appliedMode};
+            mods: hashes, patched, shared: true, artworkMode: appliedMode, touchpadLauncher: launcher.receipt};
         // Register staging paths before patching either large resource.
         const ownerStage = transaction.stage(sharedFile), runnerStage = transaction.stage(journal);
         await transaction.execute(async () => {
@@ -453,8 +458,8 @@ export async function runSetup(action, layout, game, {
                 {version: shared?.version ?? 1, owners: [...(shared?.owners ?? []), root], patched, artworkMode: appliedMode});
             await stageJson(transaction, runnerStage, journal, state);
             for (const prepare of preparations) await prepare();
-        }, beforeCommit);
-        return 'Installed Spotify Radio.' + artworkMessage +
+        }, verifyCommit);
+        return 'Installed Spotify Radio.' + artworkMessage + launcher.message +
             (appliedMode !== 'app' ? '\n' + artworkDeferred : '');
     }
     const owners = shared?.owners ?? [];
@@ -473,6 +478,7 @@ export async function runSetup(action, layout, game, {
     if (action === 'update') {
         const migrating = !sameLoader;
         const replaced = {...manifest, loader, modsFolder: relativeMods(root, targetMods), mods: {...manifest.mods}};
+        replaced.touchpadLauncher = launcher.receipt;
         delete replaced.mods[installedPlugin];
         for (const file of [legacyPlugin, plugin, visePlugin])
             if (file !== installedPlugin) assert(!exists(path.join(mods, file)), 'Another Spotify Radio adapter already exists: ' + file);
@@ -544,7 +550,7 @@ export async function runSetup(action, layout, game, {
                 await stageJson(transaction, artworkRunnerStage, journal, replaced);
             }
         }, () => {
-            beforeCommit();
+            verifyCommit();
             iniMigration?.verify();
             if (switchArtwork) assert(fs.readFileSync(sourceIni).equals(savedSource.original),
                 'SpotifyRadio.ini changed while preparing the station artwork. Try again.');
@@ -553,7 +559,7 @@ export async function runSetup(action, layout, game, {
         const registration = recoveringOwners
             ? '\nRecovered this runner registration. Shared resources and backups were kept because other owners may exist.' : '';
         const backup = iniMigration?.backup ? '\n' + iniBackupPrefix + iniMigration.backup : '';
-        return updated + registration + backup + artworkMessage;
+        return updated + registration + backup + artworkMessage + launcher.message;
     }
     assert(game, 'Select a valid game resources folder.');
     const keep = owners.filter(owner => key(owner) !== key(root));
@@ -584,9 +590,9 @@ export async function runSetup(action, layout, game, {
     transaction.move(journal, transaction.hold(journal), await hash(journal));
     await transaction.execute(async () => {
         for (const prepare of preparations) await prepare();
-    }, beforeCommit);
-    if (cannotRestore) return 'Uninstalled this runner only. Shared resources and backups were kept because ownership or original backups could not be verified.';
-    return keep.length ? 'Uninstalled. The game patch is still used by another runner.' : 'Uninstalled. Restored both original game resources.';
+    }, verifyCommit);
+    if (cannotRestore) return 'Uninstalled this runner only. Shared resources and backups were kept because ownership or original backups could not be verified.' + launcher.message;
+    return (keep.length ? 'Uninstalled. The game patch is still used by another runner.' : 'Uninstalled. Restored both original game resources.') + launcher.message;
 }
 
 async function stageBinaries(transaction, mods, names, payload, hashes, preparations) {

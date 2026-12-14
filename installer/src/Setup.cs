@@ -29,7 +29,7 @@ sealed class Engine : IDisposable
         "engine/assets/SpotifyRadio.rgb", "engine/assets/YTMusicRadio.rgb", "engine/assets/LocalMusicRadio.rgb",
         "engine/mods/SpotifyRadio.ini",
         "engine/mods/SpotifyRadioMetadata.exe", "engine/mods/SpotifySpatialAudio.exe",
-        "engine/mods/zSpotifyRadioTrial.dll", "engine/mods/SpotifyRadioVise.asi", "engine/tools/setup-transaction.mjs", "engine/tools/prepare-wktt-logo.mjs", "engine/tools/reencode-chunk.mjs"
+        "engine/mods/zSpotifyRadioTrial.dll", "engine/mods/SpotifyRadioVise.asi", "engine/tools/setup-transaction.mjs", "engine/tools/prepare-wktt-logo.mjs", "engine/tools/reencode-chunk.mjs", "engine/tools/launcher-touchpad.mjs"
     };
     string directory;
 
@@ -1112,6 +1112,12 @@ sealed class Setup : Form
             confirm.Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
         bool changesLoader = action == "install" || action == "update";
         if (changesLoader && SelectedLoader() == null) { UpdateButtons(); return; }
+        if (changesLoader && File.Exists(Path.Combine(layout.root, "bin", "launch.ps1")) &&
+            MessageBox.Show(this, T(
+                "Setup checks bin/launch.ps1 and configures Sony touchpad map mode when safe. This disables the runner's gameplay swipe-to-D-pad emulation globally, while retaining map gestures. Existing map settings are kept; changes are backed up.",
+                "El instalador comprueba bin/launch.ps1 y configura el modo mapa del panel táctil Sony cuando es seguro. Esto desactiva globalmente la emulación de la cruceta por gestos durante el juego y conserva los gestos del mapa. Se conservan los ajustes existentes y se guardan copias de seguridad."),
+                T("Sony touchpad configuration", "Configuración del panel táctil Sony"),
+                MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
         string loaderArgument = changesLoader ? RequestedLoader() : null;
         bool migrated = action == "update" && SelectedLoader() != layout.loader;
         string selected = layout.root;
@@ -1133,7 +1139,15 @@ sealed class Setup : Form
             details.Text = TranslateArtwork(result).Replace(iniBackupPrefix, T(iniBackupPrefix, "Respaldo del INI de destino: "));
             if (spanish) details.Text = details.Text
                 .Replace("The previous station artwork was kept because the original backup could not be verified.",
-                         "Se conservó el logo anterior porque no se pudo verificar el respaldo original.");
+                         "Se conservó el logo anterior porque no se pudo verificar el respaldo original.")
+                .Replace("Configured Sony touchpad map mode in bin/launch.ps1; original launcher backed up.",
+                         "Modo mapa del panel táctil Sony configurado en bin/launch.ps1; copia original guardada.")
+                .Replace("Touchpad map mode already configured (verified backup retained).",
+                         "Modo mapa ya configurado; se conserva la copia verificada.")
+                .Replace("Touchpad map mode already configured; no changes made.",
+                         "Modo mapa ya configurado; sin cambios.")
+                .Replace("Restored original touchpad launcher.", "Se restauró el iniciador original.")
+                .Replace("Touchpad launcher unchanged:", "Iniciador sin cambios:");
             await LoadLayout(false);
             switch (action) {
                 case "install": status.Text = T("Installed. Configure Spotify audio or choose a music folder.",

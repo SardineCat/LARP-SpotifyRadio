@@ -5,12 +5,12 @@ Base: upstream v2.0.1 main commit 164c490f608a13cc44b1294089eb80f3d3ae4237. Port
 ## Changes
 - Native previous/next item action tokens rendered by the game in the existing LayoutRefresh song field. No external glyph overlay. Existing metadata remains intact if the line will not fit.
 - L2/LT previous, R2/RT next in the open custom-station selector. Existing configurable J/L and X/B buttons remain available. Stable release, threshold hysteresis, and shared command debounce.
-- Sony-only read-only HID swipes: left next, right previous. Requires the runner environment variable `LARP_DS_TOUCHPAD=map` to prevent the runner's own D-pad emulation. The beta presently requires manual launcher configuration; the standalone installer's automatic launcher edit is not yet ported.
+- Sony-only read-only HID swipes: left next, right previous. Requires the runner environment variable `LARP_DS_TOUCHPAD=map` to prevent the runner's own D-pad emulation. The installer automatically configures the selected runner's `bin/launch.ps1` on install/update when a safe edit is possible. It preserves existing map settings, backs up original bytes as `launch.ps1.spotify-radio-touchpad-original`, and restores only when the launcher and backup still match the recorded hashes. Missing, signed, ambiguous or changed launchers are left untouched with a diagnostic message.
 - Portable receiver support in the existing selector/command loop; no replacement of source or loader ABI.
 - Existing installer preferences and resource ownership are preserved. Numeric Windows assembly version remains 2.0.1.0, informational version becomes 2.0.1-beta.1.
 
 ## Build
-Run `build.cmd` from the repository root on Windows with Visual Studio x64 tools and the Windows SDK. Use the existing `installer/Build.ps1` with the pinned, verified Node runtime for the installer. Do not reuse preserved release binaries for this beta.
+Run `build.cmd` from the repository root on Windows with Visual Studio x64 tools and the Windows SDK. Use the existing `installer/Build.ps1` with the pinned, verified Node runtime for the installer. Do not reuse preserved release binaries for this beta. The build runs the Windows launcher parser and transaction regression fixture before packaging, and embeds the launcher helper in the executable.
 
 ## Test before opening a PR
 Test native visual rendering and actual navigation on all three receiver types, all three sources, both loaders and supported controller families. Check map, focus, pause, radio off, other stations, long titles, keyboard and simultaneous inputs, held triggers and device changes. Check update/uninstall from stock v2.0.1. The standalone alpha.35 test is evidence for the token format, not certification of this port.

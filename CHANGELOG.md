@@ -1,5 +1,7 @@
 # 2.0.1-beta.1 (development)
 
+- Automatically configure Sony touchpad map mode during installation and update, with transactional backup, recovery and safe uninstall. The Windows installer build includes launcher regression checks.
+
 - Port native controller action glyphs, trigger navigation and Sony swipe input from SardineCat alpha.35 into upstream v2.0.1. Windows/in-game integration validation pending. See [beta notes](docs/Release-v2.0.1-beta.1.md).
 
 # Changelog
