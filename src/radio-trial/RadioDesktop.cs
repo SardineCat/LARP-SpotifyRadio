@@ -429,11 +429,15 @@ internal static class RadioDesktop {
                             var candidates=available.Where(filter).ToList();
                             if(current!=null&&filter(current)&&!candidates.Contains(current))
                                 candidates.Add(current);
-                            var session=candidates.OrderByDescending(item=>SessionPriority(item,current))
-                                .ThenByDescending(SessionUpdated).ThenByDescending(item=>Object.Equals(item,observed))
-                                .FirstOrDefault();
+                            // The usual single-session case needs no WinRT playback/timeline
+                            // calls or LINQ sort. Preserve the original ranking for ambiguity.
+                            GlobalSystemMediaTransportControlsSession session=null;
+                            if(candidates.Count==1)session=candidates[0];
+                            else if(candidates.Count>1 && (ytm || sourceLabel=="Spotify"))
+                                session=candidates.OrderByDescending(item=>SessionPriority(item,current))
+                                    .ThenByDescending(SessionUpdated).ThenByDescending(item=>Object.Equals(item,observed))
+                                    .FirstOrDefault();
                             // Ranking YTMDesktop sessions here only selects read-only metadata. Transport still requires a unique player.
-                            if(!ytm && sourceLabel!="Spotify" && candidates.Count!=1)session=null;
                             string inventory=String.Format("total={0} matching={1}", available.Count,candidates.Count);
                             if(inventory!=previousInventory||!Object.Equals(session,observed)) {
                                 Note("GSMTC sessions "+inventory+" selected="+SessionLabel(session));

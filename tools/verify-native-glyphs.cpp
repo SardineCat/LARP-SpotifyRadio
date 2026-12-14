@@ -5,6 +5,7 @@
 #include "../src/radio-trial/NativeTrackPrompt.h"
 #include "../src/radio-trial/ControllerTrackLogic.h"
 #include "../src/radio-trial/SonyTouch.h"
+#include "../src/spatial-radio/AudioBlockMath.h"
 int main(){
     using namespace controller_track;
     char title[192]="Example"; assert(native_track_prompt::prepend(title,true));
@@ -12,6 +13,18 @@ int main(){
     assert(!std::strcmp(title+sizeof(native_track_prompt::line)-1,"Example"));
     char small[12]="Long title";assert(!native_track_prompt::prepend(small,true));assert(!std::strcmp(small,"Long title"));
     char duplicate[40]="Song - Artist";native_track_prompt::separateArtist(duplicate,"Artist");assert(!std::strcmp(duplicate,"Song"));
+    DeviceProbe probe;assert(probe.due(10));probe.result(10,false);
+    assert(!probe.due(1009));assert(probe.due(1010));probe.result(1010,true);assert(probe.due(1011));
+    probe.result(1011,false);assert(!probe.due(2010));assert(probe.due(2011));
+    spotify_radio::BlockSmoothing smoothing;
+    constexpr unsigned sizes[]{441,441,882,1,8192,441};
+    constexpr float fades[]{30.0f,170.0f,1500.0f};
+    for(float fade:fades)for(unsigned frames:sizes){
+        smoothing.update(frames,fade);
+        const float seconds=frames/44100.0f;
+        assert(smoothing.normalization==1.0f-std::exp(-seconds/4.0f));
+        assert(smoothing.blend==1.0f-std::exp(-seconds*1000.0f/fade));
+    }
     TriggerLatch t;assert(t.sample(95,0)==0);assert(t.sample(96,0)==1);assert(t.sample(60,0)==1);assert(t.sample(47,0)==0);
     TrackEdge e;assert(!e.sample(1,10));assert(!e.sample(0,20));assert(!e.sample(0,120));assert(e.sample(1,130)==-1);
     assert(!e.sample(1,140));assert(!e.sample(0,150));assert(!e.sample(0,250));assert(!e.sample(3,260));assert(!e.sample(2,270));
@@ -26,5 +39,5 @@ int main(){
     SwipeGesture g;assert(!g.sample({},100));assert(!g.sample({1,7,1500,400,false},120));
     assert(!g.sample({1,7,900,400,false},200));assert(g.sample({},260)==1);
     assert(!g.sample({1,7,400,400,false},300));assert(!g.sample({1,7,1000,400,false},380));assert(g.sample({},440)==-1);
-    puts("Native action formatting, input latch, playback gate and Sony swipe fixtures passed.");
+    puts("Native action formatting, input latch, device retry, audio coefficients, playback gate and Sony swipe fixtures passed.");
 }

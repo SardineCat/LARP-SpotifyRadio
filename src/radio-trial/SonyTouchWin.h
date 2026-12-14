@@ -24,9 +24,13 @@ class SonyTouchReader {
     uint64_t last=0,nextScan=0;
     bool wasAllowed=false;
     void discover(){
+        bool freeSlot=false;
+        for(const auto& d:devices)if(d.file==INVALID_HANDLE_VALUE){freeSlot=true;break;}
+        if(!freeSlot)return;
         GUID guid{};HidD_GetHidGuid(&guid);
         HDEVINFO list=SetupDiGetClassDevsW(&guid,nullptr,nullptr,DIGCF_PRESENT|DIGCF_DEVICEINTERFACE);
         if(list==INVALID_HANDLE_VALUE)return;
+        std::vector<unsigned char> data;
         for(DWORD i=0;i<128;++i){
             Device* slot=nullptr;for(auto& d:devices)if(d.file==INVALID_HANDLE_VALUE){slot=&d;break;}
             if(!slot)break;
@@ -34,7 +38,7 @@ class SonyTouchReader {
             if(!SetupDiEnumDeviceInterfaces(list,nullptr,&guid,i,&iface))break;
             DWORD needed=0;SetupDiGetDeviceInterfaceDetailW(list,&iface,nullptr,0,&needed,nullptr);
             if(needed<sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W)||needed>8192)continue;
-            std::vector<unsigned char> data(needed);
+            data.resize(needed);
             auto* detail=reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(data.data());detail->cbSize=sizeof(*detail);
             if(!SetupDiGetDeviceInterfaceDetailW(list,&iface,detail,needed,nullptr,nullptr))continue;
             bool duplicate=false;for(auto& d:devices)if(d.path==detail->DevicePath)duplicate=true;
@@ -56,6 +60,10 @@ class SonyTouchReader {
         SetupDiDestroyDeviceInfoList(list);
     }
 public:
+    bool hasDevices()const{
+        for(const auto& d:devices)if(d.file!=INVALID_HANDLE_VALUE)return true;
+        return false;
+    }
     void reset(){
         last=0;wasAllowed=false;
         for(auto& d:devices)d.reset();

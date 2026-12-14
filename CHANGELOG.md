@@ -1,5 +1,7 @@
 # 2.0.1-beta.1 (development)
 
+- Final hot-path cleanup: back off disconnected controller polling, avoid redundant selector and native metadata work, cache repeated audio smoothing coefficients, preserve silent-block envelopes, and avoid ranking a single media session. Existing quality, buffering and control timing defaults remain unchanged.
+
 - Add a root one-click installer builder with automatic provisioning and caching of the pinned, signed Windows x64 Node.js runtime. The resulting installer embeds Node.js and its license notices; end users need no separate runtime.
 
 - Automatically configure Sony touchpad map mode during installation and update, with transactional backup, recovery and safe uninstall. The Windows installer build includes launcher regression checks.

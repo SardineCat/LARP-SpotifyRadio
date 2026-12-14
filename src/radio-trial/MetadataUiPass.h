@@ -73,10 +73,9 @@ uintptr_t liveText(LiveRegistry registry, uint32_t index, uint32_t expectedName)
     uint32_t actualIndex = 0, name = 0;
     const size_t offset = static_cast<size_t>(index) * sizeof(uintptr_t);
     if (!registry.slots || index >= registry.count || offset > UINTPTR_MAX - registry.slots ||
-        !read(registry.slots + offset, widget) || !widget ||
-        !read(widget + 0x134, name) || name != expectedName ||
-        !read(widget + 0x130, actualIndex) || actualIndex != index ||
-        !radioTextName(widget, name)) return 0;
+        !read(registry.slots + offset, widget) ||
+        !radioTextName(widget, name) || name != expectedName ||
+        !read(widget + 0x130, actualIndex) || actualIndex != index) return 0;
     return widget;
 }
 
@@ -230,11 +229,11 @@ void refreshTrack(uintptr_t context, const DesktopBridge* bridge, LONG sequence,
         selectorLayoutAt.store(GetTickCount64(), std::memory_order_release);
     portable_ui::observeLayout(GetTickCount64());
     const auto title = resolveField(registry, titleIndex.load(std::memory_order_relaxed), songTitle);
-    auto artist = resolveField(registry, artistIndex.load(std::memory_order_relaxed), artistName);
     if (!title.widget) {
-        traceLayout(TracePoint::MissingTitle, sequence, "title unresolved", registry, label, title, artist);
+        traceLayout(TracePoint::MissingTitle, sequence, "title unresolved", registry, label, title);
         return;
     }
+    auto artist = resolveField(registry, artistIndex.load(std::memory_order_relaxed), artistName);
     const bool single = !artist.widget && !std::strcmp(artist.status, "missing");
     if (!artist.widget && !single) {
         traceLayout(TracePoint::MissingArtist, sequence, "artist lookup inconclusive", registry, label, title, artist);
@@ -262,12 +261,16 @@ void refreshTrack(uintptr_t context, const DesktopBridge* bridge, LONG sequence,
     const bool hints = nativeTrackHints.load(std::memory_order_relaxed) &&
         nativeTrackController.load(std::memory_order_relaxed) && watchSelector.load(std::memory_order_relaxed);
     composeTrackTitle(titleValue, *track, single, hints);
-    if (compareText(title.widget, titleValue) == TextMatch::Unavailable ||
-        (artist.widget && compareText(artist.widget, track->artist) == TextMatch::Unavailable)) {
+    const auto titleMatch = compareText(title.widget, titleValue);
+    auto artistMatch = artist.widget ? compareText(artist.widget, track->artist) : TextMatch::Equal;
+    if (titleMatch == TextMatch::Unavailable || artistMatch == TextMatch::Unavailable) {
         traceLayout(TracePoint::TextStorage, sequence, "text buffer unreadable", registry, label, title, artist);
         return;
     }
-    const int titleResult = bindChangedField(context, label, title, songTitle, titleValue);
+    // Already-correct fields require no additional live registry lookup or setter.
+    // Changed fields still go through all of bindChangedField's identity checks.
+    const int titleResult = titleMatch == TextMatch::Different
+        ? bindChangedField(context, label, title, songTitle, titleValue) : 0;
     if (titleResult) {
         // The native setter can rebuild the wheel. Re-resolve the second field
         // and let the next layout retry if the identity or field shape changed.
@@ -282,12 +285,15 @@ void refreshTrack(uintptr_t context, const DesktopBridge* bridge, LONG sequence,
                 label, title, artist);
             return;
         }
+        // The first setter may have replaced the artist object or its text.
+        artistMatch = artist.widget ? compareText(artist.widget, track->artist) : TextMatch::Equal;
+        if (artistMatch == TextMatch::Unavailable) return;
     }
     if (bridge->sequence != sequence || receiverOff.load(std::memory_order_relaxed)) {
         traceLayout(TracePoint::Metadata, sequence, "bridge or receiver changed before artist binding");
         return;
     }
-    const int artistResult = artist.widget
+    const int artistResult = artist.widget && artistMatch == TextMatch::Different
         ? bindChangedField(context, label, artist, artistName, track->artist) : 0;
     check = {sequence, label.index, title.index, artist.index, single, hints};
     char detail[100]{};

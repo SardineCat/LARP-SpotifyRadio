@@ -717,20 +717,22 @@ void trial() {
         }
         wasSelected = selected;
         // Sample direct input on the game thread. The remaining work keeps its 50 ms cadence.
+        const bool playSwipe=swipesEnabled && gameplay && bridge &&
+            controller_track::playbackEligible(seated,selected,device==FootMode::Headgear,
+                device==FootMode::Portable,index==noStation,audible,retuning,
+                receiverOff||headgearMuted||personal.poweredOff(),paused,cinematic);
         const auto nextUpdate = GetTickCount64() + 50;
+        bool firstInputSample=true;
         do {
-            const bool open = ownSelectorOpen();
+            const bool open = firstInputSample ? selector : ownSelectorOpen();
+            firstInputSample=false;
             const auto inputNow=GetTickCount64();
-            const bool focused=personal_radio_input::foreground();
+            const bool focused=(open||playSwipe)&&personal_radio_input::foreground();
             const int trigger=triggerInput.poll(inputNow,open&&focused&&triggersEnabled);
             metadata_preview::nativeTrackController.store(triggerInput.connected(),std::memory_order_relaxed);
             unsigned pressed=trackControls.pollTrack(pid,open,open&&focused&&triggersEnabled,triggerInput.legacyPad());
             if(trigger)pressed|=trigger>0?2u:4u;
-            const bool playSwipe=swipesEnabled && gameplay && bridge &&
-                controller_track::playbackEligible(seated,selected,device==FootMode::Headgear,
-                    device==FootMode::Portable,index==noStation,audible,retuning,
-                    receiverOff||headgearMuted||personal.poweredOff(),paused,cinematic);
-            const bool allowSwipe=focused && (open||playSwipe) && !spatialPaused(*spatial) &&
+            const bool allowSwipe=touch && focused && (open||playSwipe) && !spatialPaused(*spatial) &&
                 bridge && InterlockedCompareExchange(&bridge->pauseStatus,0,0)==1;
             const unsigned owner = allowSwipe ? (seated ? 1u : device==FootMode::Headgear ? 2u : 3u) : 0u;
             if(touch && owner!=touchOwner){touch->reset();touchOwner=owner;}
@@ -770,7 +772,9 @@ void trial() {
             const auto sampledAt = GetTickCount64();
             if (sampledAt >= nextUpdate) break;
             const auto remaining = static_cast<DWORD>(nextUpdate - sampledAt);
-            scriptWait((open || allowSwipe) ? (std::min)(remaining, folder_radio::selectorInputInterval) : remaining);
+            // With no Sony HID device, discovery at the outer 50 ms cadence is enough.
+            const bool fastInput = open || (allowSwipe && touch->hasDevices());
+            scriptWait(fastInput ? (std::min)(remaining, folder_radio::selectorInputInterval) : remaining);
         } while (!radioStopping.load() && GetTickCount64() < nextUpdate);
     }
     metadata_preview::nativeTrackController.store(false, std::memory_order_relaxed);

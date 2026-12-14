@@ -3,6 +3,13 @@
 #pragma once
 #include <cstdint>
 namespace controller_track {
+// Connected devices are sampled at full speed; absent slots are retried at
+// most once per second. No change to trigger thresholds or release timing.
+struct DeviceProbe {
+    uint64_t retryAt = 0;
+    bool due(uint64_t now) const { return now >= retryAt; }
+    void result(uint64_t now, bool connected) { retryAt = connected ? 0 : now + 1000; }
+};
 struct TriggerLatch {
     unsigned held=0;
     unsigned sample(unsigned left,unsigned right) {

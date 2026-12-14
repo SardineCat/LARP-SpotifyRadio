@@ -23,3 +23,12 @@ The game resolves the action tokens to artwork; no new proprietary game files or
 - No idle HID enumeration; clear gesture state on eligibility and receiver transitions.
 - Bounded block reads for registry discovery, retaining per-candidate live validation; shared title composition before/after layout.
 - No benchmark claims: Windows profiling and cross-loader validation remain required.
+
+## Final runtime optimization pass
+- Connected controller sampling and all input thresholds are unchanged. Failed XInput/WinMM device polls are backed off for one second; hot-plug discovery remains enabled.
+- Reuse Sony capability results and button-only fallback; avoid allocating a new interface-detail buffer per discovered device. Gameplay uses fast swipe polling only when a Sony HID handle exists.
+- Keep the existing 50 ms gameplay update, 12 ms active input sampling and 180 ms command debounce. Avoid redundant focus and selector queries when input is inactive.
+- Avoid registry recovery for the artist when the title is unresolved. Already-matching metadata fields skip the write/revalidation path; changed fields retain the live identity checks. Post-layout verification remains.
+- Cache smoothing coefficients for repeated PCM packet sizes; skip mixing only on true silent blocks with zero filter state, while advancing the original gain/cabin envelopes. Skip RMS accumulation when normalization is disabled; peak limiting remains. Sample rate, fade constants, buffer sizes and spatial settings are unchanged.
+- Single matching media session bypasses sorting and ranking calls; ambiguous-session selection and metadata refresh intervals remain unchanged.
+- Added regression coverage for retry timing and exact cached coefficients. Windows build, real-world CPU/frame-time/audio measurements and integrated game testing are still required.

@@ -8,7 +8,9 @@ namespace controller_track {
 class Input {
     struct History {bool present=false;DWORD packet=0,buttons=0,x=0,y=0,z=0,r=0,u=0,v=0;};
     History lastX[4]{},lastS[16]{};
-    bool sonyCaps[16]{};
+    DeviceProbe xboxProbe[4]{}, sonyProbe[16]{};
+    bool sonyCaps[16]{}, buttonsOnly[16]{};
+    unsigned sonyCount=0;
     uint64_t nextScan=0;
     TriggerLatch latch;
     TrackEdge edge;
@@ -26,25 +28,38 @@ public:
         unsigned firstX=UINT32_MAX,firstS=UINT32_MAX,activeX=UINT32_MAX,activeS=UINT32_MAX;
         for(unsigned i=0;i<4;++i){
             auto& old=lastX[i];
-            if(!(presentX[i]=XInputGetState(i,&xbox[i])==ERROR_SUCCESS)){old.present=false;continue;}
+            if(!xboxProbe[i].due(now)){old.present=false;continue;}
+            presentX[i]=XInputGetState(i,&xbox[i])==ERROR_SUCCESS;
+            xboxProbe[i].result(now,presentX[i]);
+            if(!presentX[i]){old.present=false;continue;}
             if(firstX==UINT32_MAX)firstX=i;
             if(old.present&&old.packet!=xbox[i].dwPacketNumber)activeX=i;
             old.present=true;old.packet=xbox[i].dwPacketNumber;
         }
         firstXboxButtons=firstX<4?xbox[firstX].Gamepad.wButtons:0;
-        const auto count=joyGetNumDevs(); const auto n=count<16?count:16;
         if(now>=nextScan){
             nextScan=now+1000;
+            const auto count=joyGetNumDevs();
+            sonyCount=count<16?count:16;
             for(unsigned i=0;i<16;++i){JOYCAPSW caps{};
-                sonyCaps[i]=i<n&&joyGetDevCapsW(i,&caps,sizeof(caps))==JOYERR_NOERROR&&caps.wMid==0x054c;}
+                const bool found=i<sonyCount&&joyGetDevCapsW(i,&caps,sizeof(caps))==JOYERR_NOERROR&&caps.wMid==0x054c;
+                if(!found||!sonyCaps[i]){lastS[i].present=false;buttonsOnly[i]=false;sonyProbe[i]={};}
+                sonyCaps[i]=found;
+            }
         }
-        for(unsigned i=0;i<n;++i){
+        for(unsigned i=0;i<sonyCount;++i){
             auto& old=lastS[i];auto& s=sony[i];
-            if(!sonyCaps[i]){old.present=false;continue;}
-            s.dwSize=sizeof(s);s.dwFlags=JOY_RETURNALL;
-            if(joyGetPosEx(i,&s)!=JOYERR_NOERROR){
+            if(!sonyCaps[i]||!sonyProbe[i].due(now)){old.present=false;continue;}
+            s.dwSize=sizeof(s);s.dwFlags=buttonsOnly[i]?JOY_RETURNBUTTONS:JOY_RETURNALL;
+            auto status=joyGetPosEx(i,&s);
+            if(status!=JOYERR_NOERROR&&!buttonsOnly[i]){
                 s={};s.dwSize=sizeof(s);s.dwFlags=JOY_RETURNBUTTONS;
-                if(joyGetPosEx(i,&s)!=JOYERR_NOERROR){old.present=false;continue;}
+                status=joyGetPosEx(i,&s);
+                if(status==JOYERR_NOERROR)buttonsOnly[i]=true;
+            }
+            sonyProbe[i].result(now,status==JOYERR_NOERROR);
+            if(status!=JOYERR_NOERROR){old.present=false;buttonsOnly[i]=false;continue;}
+            if(buttonsOnly[i]){
                 s.dwXpos=old.x;s.dwYpos=old.y;s.dwZpos=old.z;s.dwRpos=old.r;s.dwUpos=old.u;s.dwVpos=old.v;
             }
             presentS[i]=true;
