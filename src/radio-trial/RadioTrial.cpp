@@ -37,6 +37,8 @@ RADIO_IMPORT void showNotification(const char*);
 #include "../spatial-radio/SpatialSettings.h"
 #include "PortableUi.h"
 #include "PersonalRadioInput.h"
+#include "ControllerTrackInput.h"
+#include "SonyTouchWin.h"
 namespace {
 std::atomic<bool> radioStopping{false};
 HANDLE stopEvent = nullptr;
@@ -474,6 +476,19 @@ void trial() {
     const bool canReadRadioSelector = controlsEnabled && pause_signal::selectorSupported(base);
     if (controlsEnabled && !canReadRadioSelector) logLine("[RadioTrial] Native radio selector unavailable; direct track controls disabled.");
     folder_radio::ControlInput trackControls(settingsFile);
+    const bool triggersEnabled=controlsEnabled && GetPrivateProfileIntW(L"Controls",L"RadioTriggers",1,settingsFile.c_str())==1;
+    metadata_preview::nativeTrackHints.store(triggersEnabled && canReadRadioSelector &&
+        GetPrivateProfileIntW(L"Controls",L"NativeActionGlyphs",1,settingsFile.c_str())==1);
+    wchar_t touchMode[16]{};
+    const DWORD touchLength=GetEnvironmentVariableW(L"LARP_DS_TOUCHPAD",touchMode,16);
+    const bool swipesEnabled=controlsEnabled && GetPrivateProfileIntW(L"Controls",L"TouchpadSwipes",1,settingsFile.c_str())==1 &&
+        touchLength==3 && !_wcsicmp(touchMode,L"map");
+    if(swipesEnabled)logLine("[SpotifyControls] Sony swipe path enabled (map).");
+    else logLine("[SpotifyControls] Sony swipe path disabled; requires LARP_DS_TOUCHPAD=map.");
+    controller_track::Input triggerInput;
+    // Stable buffers for overlapped reads, matching the process-lifetime native hooks.
+    auto* touch=swipesEnabled?new controller_track::SonyTouchReader():nullptr;
+    uint64_t lastTrackInput=0;
     const DWORD pid = GetCurrentProcessId();
     const auto pidText = std::to_wstring(pid);
     const bool folderSource = sourceMode == AudioSource::Mode::Folder;
@@ -665,7 +680,9 @@ void trial() {
             gameplay && selectorUiAvailable;
         metadata_preview::watchSelector.store(watchSelector, std::memory_order_relaxed);
         if (!watchSelector) metadata_preview::selectorLayoutAt.store(0, std::memory_order_relaxed);
-        const bool trackContext = canReadRadioSelector && selected && gameplay && bridge;
+        const bool portableSelected = personalActive && device == FootMode::Portable && index == noStation;
+        const bool trackContext = canReadRadioSelector && (selected || portableSelected) && gameplay && bridge &&
+            !receiverOff && !headgearMuted && !retuning && selectorUiAvailable;
         const auto ownSelectorOpen = [&] {
             return trackContext && metadata_preview::selectorOwnLabel.load(std::memory_order_relaxed) &&
                 !spatialPaused(*spatial) && pause_signal::selectorOpen(base);
@@ -702,8 +719,28 @@ void trial() {
         const auto nextUpdate = GetTickCount64() + 50;
         do {
             const bool open = ownSelectorOpen();
-            const auto pressed = trackControls.pollTrack(pid, open);
-            if (pressed && call(indexNative) == spotifyIndex && selectedName(spotifyIndex) == spotifyKey && ownSelectorOpen()) {
+            const auto inputNow=GetTickCount64();
+            const bool focused=personal_radio_input::foreground();
+            const int trigger=triggerInput.poll(inputNow,open&&focused&&triggersEnabled);
+            metadata_preview::nativeTrackController.store(triggerInput.connected(),std::memory_order_relaxed);
+            unsigned pressed=trackControls.pollTrack(pid,open);
+            if(trigger)pressed|=trigger>0?2u:4u;
+            const bool playSwipe=swipesEnabled && gameplay && bridge &&
+                controller_track::playbackEligible(seated,selected,device==FootMode::Headgear,
+                    device==FootMode::Portable,index==noStation,audible,retuning,
+                    receiverOff||headgearMuted||personal.poweredOff(),paused,cinematic);
+            const bool allowSwipe=focused && (open||playSwipe) && !spatialPaused(*spatial) &&
+                bridge && InterlockedCompareExchange(&bridge->pauseStatus,0,0)==1;
+            const int swipe=touch?touch->poll(inputNow,allowSwipe&&!triggerInput.down()&&!pressed&&
+                (!lastTrackInput||inputNow-lastTrackInput>=180)):0;
+            if(swipe)pressed|=swipe>0?2u:4u;
+            const auto currentIndex=call(indexNative);
+            const bool currentStation=(currentIndex==spotifyIndex && selectedName(spotifyIndex)==spotifyKey) ||
+                (portableSelected && currentIndex==noStation);
+            if ((pressed==2||pressed==4) && (!lastTrackInput||inputNow-lastTrackInput>=180) &&
+                currentStation && (swipe?allowSwipe:ownSelectorOpen()) && focused) {
+                lastTrackInput=inputNow;
+                if(swipe)logLine(swipe>0?"[SpotifyControls] Sony swipe left: next.":"[SpotifyControls] Sony swipe right: previous.");
                 if (folderSource) {
                     const HANDLE mapping = OpenFileMappingW(FILE_MAP_WRITE, FALSE, folderMapping.c_str());
                     if (mapping) {

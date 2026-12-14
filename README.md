@@ -1,4 +1,6 @@
-# Spotify Radio v2.0.1
+# Spotify Radio v2.0.1-beta.1
+
+> Development candidate on SardineCat's fork. [Beta changes and test requirements](docs/Release-v2.0.1-beta.1.md). The stable release links below refer to upstream v2.0.1; this branch is not a published release.
 
 ![Spotify Radio station artwork](assets/SpotifyRadio.png)
 

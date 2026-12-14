@@ -1,0 +1,18 @@
+# Spotify Radio v2.0.1-beta.1 — development candidate
+
+Base: upstream v2.0.1 main commit 164c490f608a13cc44b1294089eb80f3d3ae4237. Port of the native action glyph, trigger and Sony touchpad work validated in SardineCat's standalone alpha.35 on DualSense Edge/ViceHook. This integration is **not yet Windows-built or in-game validated**. The original upstream Spotify, YTMDesktop, local playback, VISE and ViceHook paths remain intact; each combination needs independent testing.
+
+## Changes
+- Native previous/next item action tokens rendered by the game in the existing LayoutRefresh song field. No external glyph overlay. Existing metadata remains intact if the line will not fit.
+- L2/LT previous, R2/RT next in the open custom-station selector. Existing configurable J/L and X/B buttons remain available. Stable release, threshold hysteresis, and shared command debounce.
+- Sony-only read-only HID swipes: left next, right previous. Requires the runner environment variable `LARP_DS_TOUCHPAD=map` to prevent the runner's own D-pad emulation. The beta presently requires manual launcher configuration; the standalone installer's automatic launcher edit is not yet ported.
+- Portable receiver support in the existing selector/command loop; no replacement of source or loader ABI.
+- Existing installer preferences and resource ownership are preserved. Numeric Windows assembly version remains 2.0.1.0, informational version becomes 2.0.1-beta.1.
+
+## Build
+Run `build.cmd` from the repository root on Windows with Visual Studio x64 tools and the Windows SDK. Use the existing `installer/Build.ps1` with the pinned, verified Node runtime for the installer. Do not reuse preserved release binaries for this beta.
+
+## Test before opening a PR
+Test native visual rendering and actual navigation on all three receiver types, all three sources, both loaders and supported controller families. Check map, focus, pause, radio off, other stations, long titles, keyboard and simultaneous inputs, held triggers and device changes. Check update/uninstall from stock v2.0.1. The standalone alpha.35 test is evidence for the token format, not certification of this port.
+
+The game resolves the action tokens to artwork; no new proprietary game files or binaries are included. Retain all original credits and licenses.

@@ -87,7 +87,7 @@ struct LiveField {
 
 LiveField recoverField(LiveRegistry registry, uint32_t name) {
     // Match PR #5: the bound limits discovery scans, not verified index lookups.
-    if (registry.count > 512) return {0, UINT32_MAX, "scan-limit"};
+    if (registry.count > 4096) return {0, UINT32_MAX, "scan-limit"};
     LiveField found{};
     for (uint32_t i = 0; i < registry.count; ++i) {
         const auto widget = liveText(registry, i, name);
@@ -151,6 +151,7 @@ struct LayoutCheck {
     LONG sequence = 0;
     uint32_t label = UINT32_MAX, title = UINT32_MAX, artist = UINT32_MAX;
     bool single = false;
+    bool hints = false;
 };
 
 bool stillCurrent(uintptr_t context, LiveField label, LiveField field, uint32_t name) {
@@ -233,7 +234,15 @@ void refreshTrack(uintptr_t context, const DesktopBridge* bridge, LONG sequence,
     }
     char titleValue[textCapacity]{};
     std::memcpy(titleValue, track->title, textCapacity);
-    if (single) singleLine(titleValue, track->artist);
+    if (single) {
+        const auto originalLength=std::strlen(titleValue);
+        native_track_prompt::separateArtist(titleValue, track->artist);
+        if (std::strlen(titleValue)==originalLength) singleLine(titleValue, track->artist);
+        else std::memcpy(titleValue, track->title, textCapacity);
+    } else native_track_prompt::separateArtist(titleValue, track->artist);
+    const bool hints = nativeTrackHints.load(std::memory_order_relaxed) &&
+        nativeTrackController.load(std::memory_order_relaxed) && watchSelector.load(std::memory_order_relaxed);
+    native_track_prompt::prepend(titleValue, hints);
     if (compareText(title.widget, titleValue) == TextMatch::Unavailable ||
         (artist.widget && compareText(artist.widget, track->artist) == TextMatch::Unavailable)) {
         traceLayout(TracePoint::TextStorage, sequence, "text buffer unreadable", registry, label, title, artist);
@@ -261,7 +270,7 @@ void refreshTrack(uintptr_t context, const DesktopBridge* bridge, LONG sequence,
     }
     const int artistResult = artist.widget
         ? bindChangedField(context, label, artist, artistName, track->artist) : 0;
-    check = {sequence, label.index, title.index, artist.index, single};
+    check = {sequence, label.index, title.index, artist.index, single, hints};
     char detail[100]{};
     std::snprintf(detail, sizeof(detail), "Text/RawText title=%d artist=%d single=%d", titleResult, artistResult, single);
     traceLayout(TracePoint::Rebind, sequence, detail, registry, label, title, artist);
@@ -336,7 +345,13 @@ void layoutPass(uintptr_t context) {
     const auto artist = check.single ? uintptr_t{} : liveText(registry, check.artist, artistName);
     char expectedTitle[textCapacity]{};
     std::memcpy(expectedTitle, track->title, textCapacity);
-    if (check.single) singleLine(expectedTitle, track->artist);
+    if (check.single) {
+        const auto originalLength=std::strlen(expectedTitle);
+        native_track_prompt::separateArtist(expectedTitle, track->artist);
+        if (std::strlen(expectedTitle)==originalLength) singleLine(expectedTitle, track->artist);
+        else std::memcpy(expectedTitle, track->title, textCapacity);
+    } else native_track_prompt::separateArtist(expectedTitle, track->artist);
+    native_track_prompt::prepend(expectedTitle, check.hints);
     const int titleVisible = title ? int(rawEquals(title, expectedTitle)) : -1;
     const int artistVisible = check.single ? -1 : artist ? int(rawEquals(artist, track->artist)) : -1;
     static thread_local LONG lastVisibleSequence = 0;

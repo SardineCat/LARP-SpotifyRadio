@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include <windows.h>
+#include <Xinput.h>
+#include <mmsystem.h>
+#include "ControllerTrackLogic.h"
+namespace controller_track {
+class Input {
+    struct History {bool present=false;DWORD packet=0,buttons=0,x=0,y=0,z=0,r=0,u=0,v=0;};
+    History lastX[4]{},lastS[16]{};
+    bool sonyCaps[16]{};
+    uint64_t nextScan=0;
+    TriggerLatch latch;
+    TrackEdge edge;
+    PadChoice choice;
+    unsigned device=UINT32_MAX, held=0;
+public:
+    bool connected()const{return device!=UINT32_MAX;}
+    bool down()const{return held!=0;}
+    int poll(uint64_t now,bool allow){
+        if(!allow){edge.reset();latch.reset();held=0;device=UINT32_MAX;choice.device=UINT32_MAX;return 0;}
+        XINPUT_STATE xbox[4]{};JOYINFOEX sony[16]{};
+        bool presentX[4]{},presentS[16]{};
+        unsigned firstX=UINT32_MAX,firstS=UINT32_MAX,activeX=UINT32_MAX,activeS=UINT32_MAX;
+        for(unsigned i=0;i<4;++i){
+            auto& old=lastX[i];
+            if(!(presentX[i]=XInputGetState(i,&xbox[i])==ERROR_SUCCESS)){old.present=false;continue;}
+            if(firstX==UINT32_MAX)firstX=i;
+            if(old.present&&old.packet!=xbox[i].dwPacketNumber)activeX=i;
+            old.present=true;old.packet=xbox[i].dwPacketNumber;
+        }
+        const auto count=joyGetNumDevs(); const auto n=count<16?count:16;
+        if(now>=nextScan){
+            nextScan=now+1000;
+            for(unsigned i=0;i<16;++i){JOYCAPSW caps{};
+                sonyCaps[i]=i<n&&joyGetDevCapsW(i,&caps,sizeof(caps))==JOYERR_NOERROR&&caps.wMid==0x054c;}
+        }
+        for(unsigned i=0;i<n;++i){
+            auto& old=lastS[i];auto& s=sony[i];
+            if(!sonyCaps[i]){old.present=false;continue;}
+            s.dwSize=sizeof(s);s.dwFlags=JOY_RETURNALL;
+            if(joyGetPosEx(i,&s)!=JOYERR_NOERROR){
+                s={};s.dwSize=sizeof(s);s.dwFlags=JOY_RETURNBUTTONS;
+                if(joyGetPosEx(i,&s)!=JOYERR_NOERROR){old.present=false;continue;}
+                s.dwXpos=old.x;s.dwYpos=old.y;s.dwZpos=old.z;s.dwRpos=old.r;s.dwUpos=old.u;s.dwVpos=old.v;
+            }
+            presentS[i]=true;
+            if(firstS==UINT32_MAX)firstS=i+4;
+            auto moved=[](DWORD a,DWORD b){return a>b?a-b>4096:b-a>4096;};
+            if(old.present&&(old.buttons!=s.dwButtons||moved(old.x,s.dwXpos)||moved(old.y,s.dwYpos)||
+                moved(old.z,s.dwZpos)||moved(old.r,s.dwRpos)||moved(old.u,s.dwUpos)||moved(old.v,s.dwVpos)))activeS=i+4;
+            old={true,0,s.dwButtons,s.dwXpos,s.dwYpos,s.dwZpos,s.dwRpos,s.dwUpos,s.dwVpos};
+        }
+        const auto prior=choice.device;
+        const bool present=prior<4?presentX[prior]:prior<20?presentS[prior-4]:false;
+        if(present&&held){activeX=activeS=UINT32_MAX;}
+        const auto chosen=choice.pick(firstX,firstS,activeX,activeS,present);
+        if(chosen!=device){edge.reset();latch.reset();device=chosen;}
+        held=0;
+        if(device<4)held=latch.sample(xbox[device].Gamepad.bLeftTrigger,xbox[device].Gamepad.bRightTrigger);
+        else if(device<20)held=((sony[device-4].dwButtons&JOY_BUTTON7)?1u:0u)|((sony[device-4].dwButtons&JOY_BUTTON8)?2u:0u);
+        else {edge.reset();latch.reset();return 0;}
+        return edge.sample(held,now);
+    }
+};
+}

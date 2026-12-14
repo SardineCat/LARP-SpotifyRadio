@@ -1,3 +1,7 @@
+# 2.0.1-beta.1 (development)
+
+- Port native controller action glyphs, trigger navigation and Sony swipe input from SardineCat alpha.35 into upstream v2.0.1. Windows/in-game integration validation pending. See [beta notes](docs/Release-v2.0.1-beta.1.md).
+
 # Changelog
 
 ## 2.0.1

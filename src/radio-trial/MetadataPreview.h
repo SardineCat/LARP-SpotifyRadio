@@ -1,4 +1,6 @@
+#include "NativeTrackPrompt.h"
 namespace metadata_preview {
+std::atomic<bool> nativeTrackHints{false}, nativeTrackController{false};
 constexpr uintptr_t textClass = 0x61a2c90;
 constexpr uintptr_t updateRva = 0x22b8850;
 constexpr uintptr_t setterRva = 0xb84d20;
