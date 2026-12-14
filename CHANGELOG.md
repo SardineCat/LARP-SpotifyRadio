@@ -1,5 +1,7 @@
 # 2.0.1-beta.1 (development)
 
+- Diagnostic reports now identify the compiled installer version and SHA-256 of the exporting EXE; no hardcoded legacy diagnostic version. Build-time regression checks prevent stale version strings.
+
 - Request playback on confirmed headphone tune/equip, retain confirmed power-off pause and receiver handoff rules, and wake desktop transport on receiver changes.
 
 - Final hot-path cleanup: back off disconnected controller polling, avoid redundant selector and native metadata work, cache repeated audio smoothing coefficients, preserve silent-block envelopes, and avoid ranking a single media session. Existing quality, buffering and control timing defaults remain unchanged.

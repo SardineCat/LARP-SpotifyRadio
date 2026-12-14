@@ -23,7 +23,11 @@ function tail(file) {
     }
 }
 
+// The GUI supplies its compiled version and exact executable digest on export.
+// CLI diagnostics without a GUI build identity report null rather than a stale version.
 export function diagnosticReport({snapshot, spatial, metadata, viceHook, loader, installed, viceHookPresent}) {
+    const version = process.env.SPOTIFY_RADIO_SETUP_VERSION ?? '';
+    const buildHash = process.env.SPOTIFY_RADIO_SETUP_SHA256 ?? '';
     const matches = (text, pattern) => [...text.matchAll(pattern)].length;
     const route = /^Route (?:spotify|source)=([0-9]) devices=([0-9]{1,4}) alternatives=([0-9]{1,4}) (?:spotifyOnSink|sourceOnSink)=([01]) (?:otherSpotify|otherSource)=([01])$/m.exec(snapshot);
     const check = /^AudioCheck status=([0-9]{1,3}) hr=([0-9a-f]{8}) played=([0-9]{1,16})$/mi.exec(snapshot);
@@ -32,7 +36,8 @@ export function diagnosticReport({snapshot, spatial, metadata, viceHook, loader,
         .slice(-12).map(result => Number(result[1]));
     return {
         format: 'spotify-radio-setup-diagnostics/1',
-        setup: '1.1.3-experimental',
+        setup: /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version) ? version : null,
+        setupBuildSha256: /^[0-9a-f]{64}$/.test(buildHash) ? buildHash : null,
         managedInstallation: installed,
         viceHookPresent,
         audio: {

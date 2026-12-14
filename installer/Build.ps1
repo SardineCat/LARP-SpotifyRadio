@@ -32,6 +32,8 @@ $null = New-Item -ItemType Directory -Path "$payload/engine","$PSScriptRoot/dist
 $sourceRoot = (Resolve-Path -LiteralPath $StableSource).Path
 & $Node (Join-Path $sourceRoot 'tools/verify-launcher-touchpad.mjs')
 if ($LASTEXITCODE -ne 0) { throw 'Launcher touchpad regression tests failed.' }
+& $Node (Join-Path $sourceRoot 'tools/verify-diagnostic-version.mjs')
+if ($LASTEXITCODE -ne 0) { throw 'Diagnostic version regression tests failed.' }
 if (!$PreserveReleaseBinaries) {
     Push-Location $sourceRoot
     try {

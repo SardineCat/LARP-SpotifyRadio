@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
@@ -79,6 +80,16 @@ sealed class Engine : IDisposable
         };
         start.EnvironmentVariables.Remove("NODE_OPTIONS");
         start.EnvironmentVariables.Remove("NODE_PATH");
+        // Use the version compiled into this EXE, not a separate engine constant
+        // or an inherited environment value from the user's machine.
+        start.EnvironmentVariables["SPOTIFY_RADIO_SETUP_VERSION"] = Brand.Version;
+        start.EnvironmentVariables.Remove("SPOTIFY_RADIO_SETUP_SHA256");
+        if (action == "diagnose") {
+            using (var hash = SHA256.Create())
+            using (var image = File.OpenRead(typeof(Engine).Assembly.Location))
+                start.EnvironmentVariables["SPOTIFY_RADIO_SETUP_SHA256"] =
+                    BitConverter.ToString(hash.ComputeHash(image)).Replace("-", "").ToLowerInvariant();
+        }
         using (var installer = Process.GetCurrentProcess())
             start.EnvironmentVariables["SPOTIFY_RADIO_INSTALLER_PID"] = installer.Id.ToString(CultureInfo.InvariantCulture);
         var stdout = new StringBuilder();
@@ -1271,7 +1282,13 @@ sealed class Setup : Form
                 if (lastPreview != null)
                     report = report.TrimEnd().TrimEnd('}') + ",\n  \"setupPlayback\": " +
                         new JavaScriptSerializer().Serialize(lastPreview) + "\n}\n";
-                new JavaScriptSerializer().DeserializeObject(report);
+                var identity = new JavaScriptSerializer().DeserializeObject(report) as Dictionary<string, object>;
+                object reportedVersion, reportedHash;
+                if (identity == null || !identity.TryGetValue("setup", out reportedVersion) ||
+                    !String.Equals(reportedVersion as string, Brand.Version, StringComparison.Ordinal) ||
+                    !identity.TryGetValue("setupBuildSha256", out reportedHash) ||
+                    !Regex.IsMatch(reportedHash as string ?? "", @"\A[0-9a-f]{64}\z"))
+                    throw new InvalidDataException("Diagnostic report does not identify this installer build.");
                 File.WriteAllText(dialog.FileName, report, new UTF8Encoding(false));
                 status.Text = T("Diagnostic report saved. You can share the JSON file.", "Diagnóstico guardado. Puedes compartir el archivo JSON.");
                 details.Text = T("The report contains technical status and counters only.", "El informe contiene solo estados técnicos y contadores.");
