@@ -230,5 +230,16 @@ int main() {
     verifyPortable();
     verifyTransport();
     verifyHeadgearTransport();
+    ReceiverTransport headset;
+    headset.step(true,false,100,true);
+    assert(headset.current()==DeviceTransport::HeadgearListening);
+    headset.step(false,true,150);
+    headset.step(false,true,400);
+    assert(headset.current()==DeviceTransport::Stopped);
+    headset.step(true,false,450,true);
+    assert(headset.current()==DeviceTransport::HeadgearListening);
+    headset.step(true,false,500);
+    assert(headset.current()==DeviceTransport::Listening);
+    assert(deviceTransportMode(deviceTransportWord(1,DeviceTransport::HeadgearListening))==DeviceTransport::HeadgearListening);
     std::puts("Personal radio PASS: headgear retune and power-off, portable tuning and volume, distance, inactive prompts and vehicle handoff.");
 }

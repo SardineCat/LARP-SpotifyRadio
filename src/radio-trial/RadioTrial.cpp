@@ -495,7 +495,7 @@ void trial() {
     const bool folderSource = sourceMode == AudioSource::Mode::Folder;
     const auto folderMapping = L"Local\\LarpRadioFolder-" + pidText;
     const auto transportName = L"Local\\SpotifyRadio-Transport-" + pidText;
-    const HANDLE trackReady = canReadRadioSelector && !folderSource
+    const HANDLE trackReady = bridge && !folderSource
         ? CreateEventW(nullptr, FALSE, FALSE, transportName.c_str()) : nullptr;
     constexpr uint64_t onFootNative = 0x4C80A64DFE011982ull;
     const bool hasOnFoot = personalEnabled && nativeExists(onFootNative);
@@ -636,8 +636,11 @@ void trial() {
             // During an inconclusive headset tuner sample retain the receiver,
             // but keep its game audio muted until our station is confirmed.
             const bool personalListening = device != FootMode::Off && (!headgearMuted || !stationChanging);
+            const bool headgearListening = personalListening && device == FootMode::Headgear &&
+                ((selected && !retuning && !headgearMuted) ||
+                 receiverTransport.current() == spotify_radio::DeviceTransport::HeadgearListening);
             receiverTransport.step(vehicleListening || personalListening,
-                !stationChanging && (switchedOff || personal.poweredOff()), GetTickCount64());
+                !stationChanging && (switchedOff || personal.poweredOff()), GetTickCount64(), headgearListening);
         }
         if (powerSuppressed && !lastPowerSuppressed) {
             logLine(seated ? "[RadioSpatial] Stock vehicle radio predicate blocked cabin playback."
@@ -703,6 +706,7 @@ void trial() {
                 const auto command = spotify_radio::deviceTransportWord(++deviceSerial, intent);
                 InterlockedExchange(&bridge->deviceTransport, static_cast<LONG>(command));
                 previousIntent = intent;
+                if (trackReady) SetEvent(trackReady);
             }
             if (notifications.multimedia && listening && InterlockedExchange(&bridge->mediaNotice, 0))
                 showNotification("Spotify Radio: media session unavailable.");

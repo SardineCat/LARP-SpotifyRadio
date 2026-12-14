@@ -10,7 +10,10 @@ namespace spotify_radio {
 enum class FootMode { Off, Headgear, Portable };
 enum class PortableStation { Unknown, Ours, Other };
 enum class PowerPrompt { Unknown, TurnOn, TurnOff };
-enum class DeviceTransport : uint32_t { Idle, Listening, Stopped };
+enum class DeviceTransport : uint32_t { Idle, Listening, Stopped, HeadgearListening };
+inline bool deviceListening(DeviceTransport mode) {
+    return mode == DeviceTransport::Listening || mode == DeviceTransport::HeadgearListening;
+}
 
 inline uint32_t deviceTransportWord(uint32_t serial, DeviceTransport mode) {
     return (serial << 2) | static_cast<uint32_t>(mode);
@@ -259,14 +262,14 @@ private:
 
 class ReceiverTransport {
 public:
-    void step(bool listening, bool poweredOff, uint64_t now) {
+    void step(bool listening, bool poweredOff, uint64_t now, bool headgear = false) {
         if (listening) {
-            state = DeviceTransport::Listening;
+            state = headgear ? DeviceTransport::HeadgearListening : DeviceTransport::Listening;
             pendingStop = 0;
         } else if (!poweredOff) {
             pendingStop = 0;
-            if (state == DeviceTransport::Listening) state = DeviceTransport::Idle;
-        } else if (state == DeviceTransport::Listening) {
+            if (deviceListening(state)) state = DeviceTransport::Idle;
+        } else if (deviceListening(state)) {
             if (!pendingStop) pendingStop = now;
             if (now - pendingStop >= 250) {
                 state = DeviceTransport::Stopped;

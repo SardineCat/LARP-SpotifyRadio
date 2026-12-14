@@ -19,7 +19,7 @@ internal static class RadioDesktop {
     const int TrackOffset=32;
     const int ArtistOffset=224;
     const int DeviceTransportOffset=428;
-    const int DeviceListening=1, DeviceStopped=2;
+    const int DeviceListening=1, DeviceStopped=2, DeviceHeadgearListening=3;
     static readonly object logLock=new object();
     static StreamWriter log;
     static CardState cardState;
@@ -162,7 +162,8 @@ internal static class RadioDesktop {
                         }
                     }
                     bool initialTune=receiverChanged && mode==DeviceListening && !seenReceiver;
-                    if (receiverChanged && mode==DeviceListening) seenReceiver=true;
+                    if (receiverChanged && IsListening(mode)) seenReceiver=true;
+                    bool headgearPlay=receiverChanged && mode==DeviceHeadgearListening;
                     if (owner!=null) {
                         if (!Object.Equals(UniqueSession(manager,filter),owner)) {
                             owner=null;
@@ -184,11 +185,15 @@ internal static class RadioDesktop {
                         continue;
                     }
                     bool powerOff=receiverChanged && mode==DeviceStopped;
-                    if (!powerOff && !initialTune && !(entered && view.ReadInt32(420)==1)) continue;
+                    if (!powerOff && !initialTune && !headgearPlay && !(entered && view.ReadInt32(420)==1)) continue;
                     var session=UniqueSession(manager,filter);
                     if (session==null || view.ReadInt32(DeviceTransportOffset)!=device) continue;
                     var state=session.GetPlaybackInfo().PlaybackStatus;
-                    if (initialTune && !entered) {
+                    if (headgearPlay && !entered && view.ReadInt32(28)==1) {
+                        if (state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused ||
+                            state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped)
+                            Note(ChangePlayback(session,true,true) ? "Headphones equipped: play accepted." : "Headphones equipped: play not confirmed.");
+                    } else if (initialTune && !entered) {
                         // The existing YTMDesktop opt-in applies only to the first tune-in.
                         if (autoPlayOnTune && (state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused ||
                                                state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped))
@@ -210,8 +215,10 @@ internal static class RadioDesktop {
         } catch(Exception e) { Note("Media pause control unavailable: "+e.GetBaseException().Message); }
     }
 
+    static bool IsListening(int mode) { return mode==DeviceListening || mode==DeviceHeadgearListening; }
+
     static bool ShouldResumePause(bool receiverOwned, bool inMenu, int mode, bool sawPaused) {
-        return sawPaused && !inMenu && (receiverOwned ? mode==DeviceListening : mode!=DeviceStopped);
+        return sawPaused && !inMenu && (receiverOwned ? IsListening(mode) : mode!=DeviceStopped);
     }
 
     static bool SpotifyMetadataSource(string id) {
@@ -586,6 +593,7 @@ internal static class RadioDesktop {
             ShouldResumePause(true,false,DeviceStopped,true) ||
             ShouldResumePause(true,true,DeviceListening,true) ||
             !ShouldResumePause(true,false,DeviceListening,true) ||
+            !ShouldResumePause(true,false,DeviceHeadgearListening,true) ||
             !ShouldResumePause(false,false,0,true)) return 25;
         var yt = new YTTrack();
         ytmTitle="First"; ytmArtist="A";

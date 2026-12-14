@@ -857,7 +857,7 @@ int runFolderMode(DWORD pid, const RadioLifetime& game, SpatialBridge* spatial, 
                         player.command(folder_radio::kPause);
                         pausedByReceiver = true;
                         pausedByGame = false;
-                    } else if (mode == spotify_radio::DeviceTransport::Listening && pausedByReceiver) {
+                    } else if (mode == spotify_radio::DeviceTransport::HeadgearListening || (spotify_radio::deviceListening(mode) && pausedByReceiver)) {
                         player.command(folder_radio::kPlay);
                         pausedByReceiver = false;
                     }
