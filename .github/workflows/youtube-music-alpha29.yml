@@ -8,6 +8,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: youtube-music-alpha29-release
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: windows-2022
@@ -48,3 +51,28 @@ jobs:
           path: dist/*
           if-no-files-found: error
           retention-days: 30
+  publish:
+    needs: build
+    runs-on: windows-2022
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: YouTube-Music-Radio-alpha.29-native-glyph-preview
+          path: dist
+      - name: Publish alpha.29 prerelease
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'ytmusic-v1.2.0-alpha.29'
+          $notes = @'
+          Windows x64 prebuilt installer for YouTube Music Radio alpha.29 native glyph discovery preview.
+          Native in-game text prompts, automatic controller-family detection and previous/next track navigation. No external overlay.
+          Independent graphical controller glyphs remain experimental and unverified; default prompts are native plain text.
+          Includes source and SHA-256 checksums. Close LARP before upgrading. The Windows build runs helper self-tests; in-game compatibility is not established by CI.
+          '@
+          gh release create $tag --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title 'YouTube Music Radio v1.2.0-alpha.29 (native glyph preview)' --notes "$notes" --prerelease --latest=false dist/YTMusicRadioSetup.exe dist/LARP-YouTube-Music-Radio-1.2.0-alpha.29-native-glyph-preview-source.zip dist/SHA256SUMS.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed. Existing releases are not overwritten; check the build artifact.' }
