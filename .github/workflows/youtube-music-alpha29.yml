@@ -1,0 +1,50 @@
+name: YouTube Music Radio alpha.29 Windows preview
+on:
+  push:
+    branches:
+      - automation/youtube-music-windows-build
+    paths:
+      - 'youtube-music/LARP-YouTube-Music-Radio-1.2.0-alpha.29-native-glyph-preview-source.zip'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate source archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = 'youtube-music/LARP-YouTube-Music-Radio-1.2.0-alpha.29-native-glyph-preview-source.zip'
+          if (!(Test-Path $zip)) { throw 'Upload the alpha.29 source ZIP to youtube-music/ on this branch.' }
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '29acecc510e721012ce5847d6a1d90039547fea8d82f2fa4702f3c8811bb3571') {
+            throw 'Source archive checksum mismatch.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath ci-src
+      - name: Build Windows installer and execute helper self-tests
+        shell: cmd
+        working-directory: ci-src/LARP-YouTube-Music-Radio-1.2.0-alpha.29
+        run: call "Build Installer.cmd" /nopause
+      - name: Verify installer and prepare artifact
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = 'ci-src/LARP-YouTube-Music-Radio-1.2.0-alpha.29/source/build/YTMusicRadioSetup.exe'
+          if (!(Test-Path $exe -PathType Leaf)) { throw 'Installer missing.' }
+          $assembly = [Reflection.AssemblyName]::GetAssemblyName((Resolve-Path $exe).Path)
+          if ($assembly.Version.ToString() -ne '1.2.0.29') { throw 'Wrong installer version.' }
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Copy-Item $exe dist/YTMusicRadioSetup.exe
+          Copy-Item 'youtube-music/LARP-YouTube-Music-Radio-1.2.0-alpha.29-native-glyph-preview-source.zip' dist/
+          Get-ChildItem dist -File | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
+          } | Set-Content dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YouTube-Music-Radio-alpha.29-native-glyph-preview
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
