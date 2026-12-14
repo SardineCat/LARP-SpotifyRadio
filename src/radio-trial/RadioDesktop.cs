@@ -138,6 +138,7 @@ internal static class RadioDesktop {
             GlobalSystemMediaTransportControlsSession owner=null;
             bool receiverOwned=false, sawPaused=false, inMenu=false, seenReceiver=false;
             int lastDevice=0, lastCommand=0;
+            ulong headgearPlayUntil=0;
             var wakes=transportReady==null ? new WaitHandle[]{stop} : new WaitHandle[]{stop,transportReady};
             while (WaitHandle.WaitAny(wakes,100)!=0) {
                 int gameState=view.ReadInt32(28);
@@ -148,14 +149,17 @@ internal static class RadioDesktop {
                     if (tick==0 || tick>now || now-tick>1000) continue;
                     int device=view.ReadInt32(DeviceTransportOffset), mode=device&3;
                     bool receiverChanged=!inMenu && device!=lastDevice;
-                    if (receiverChanged) lastDevice=device;
+                    if (receiverChanged) {
+                        lastDevice=device;
+                        headgearPlayUntil=mode==DeviceHeadgearListening ? now+2000 : 0;
+                    }
                     int command=view.ReadInt32(416);
                     if (command!=lastCommand) {
                         lastCommand=command;
                         if (view.ReadInt32(420)==1 && now-tick<=400) {
                             var chosen=UniqueSession(manager,filter);
                             if (chosen!=null) {
-                                if ((command&1)!=0) owner=null;
+                                if ((command&1)!=0) { owner=null; headgearPlayUntil=0; }
                                 Transport(chosen,command&7);
                                 continue;
                             }
@@ -163,7 +167,10 @@ internal static class RadioDesktop {
                     }
                     bool initialTune=receiverChanged && mode==DeviceListening && !seenReceiver;
                     if (receiverChanged && IsListening(mode)) seenReceiver=true;
-                    bool headgearPlay=receiverChanged && mode==DeviceHeadgearListening;
+                    // Wait for a confirmed gameplay state and retry discovery
+                    // only within the equip window. Never repeatedly force play.
+                    if (mode!=DeviceHeadgearListening || now>headgearPlayUntil) headgearPlayUntil=0;
+                    bool headgearPlay=gameState==1 && !inMenu && headgearPlayUntil!=0;
                     if (owner!=null) {
                         if (!Object.Equals(UniqueSession(manager,filter),owner)) {
                             owner=null;
@@ -180,6 +187,7 @@ internal static class RadioDesktop {
                         bool resume=ShouldResumePause(receiverOwned,inMenu,mode,sawPaused);
                         if (resume && view.ReadInt32(DeviceTransportOffset)==device && view.ReadInt32(28)!=2) {
                             Note(ChangePlayback(owner,true) ? "Media resumed." : "Media resume not confirmed.");
+                            headgearPlayUntil=0;
                             owner=null;
                         }
                         continue;
@@ -189,10 +197,14 @@ internal static class RadioDesktop {
                     var session=UniqueSession(manager,filter);
                     if (session==null || view.ReadInt32(DeviceTransportOffset)!=device) continue;
                     var state=session.GetPlaybackInfo().PlaybackStatus;
-                    if (headgearPlay && !entered && view.ReadInt32(28)==1) {
-                        if (state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused ||
-                            state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped)
+                    if (headgearPlay && !entered) {
+                        if (view.ReadInt32(28)!=1) continue;
+                        if (state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing) headgearPlayUntil=0;
+                        else if (state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused ||
+                                 state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped) {
+                            headgearPlayUntil=0;
                             Note(ChangePlayback(session,true,true) ? "Headphones equipped: play accepted." : "Headphones equipped: play not confirmed.");
+                        }
                     } else if (initialTune && !entered) {
                         // The existing YTMDesktop opt-in applies only to the first tune-in.
                         if (autoPlayOnTune && (state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused ||

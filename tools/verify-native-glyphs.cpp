@@ -34,6 +34,20 @@ int main(){
     assert(!playbackEligible(false,false,false,true,false,true,false,false,false,false));
     assert(!playbackEligible(true,true,false,false,false,true,false,false,true,false));
     assert(sonyTouchProduct(0x054c,0x0df2));assert(!sonyTouchProduct(0x045e,0x0df2));
+    // Independent bitwise CRC oracle and corrupted Bluetooth report.
+    uint8_t bluetooth[78]{};
+    bluetooth[0]=0x31;
+    bluetooth[34]=0x80;bluetooth[38]=0x80;
+    uint32_t crc=0xffffffffu;
+    auto byte=[&](uint8_t value){crc^=value;for(unsigned bit=0;bit<8;++bit)
+        crc=(crc>>1)^((crc&1)?0xedb88320u:0u);};
+    byte(0xa1);for(unsigned i=0;i<74;++i)byte(bluetooth[i]);
+    for(unsigned i=0;i<4;++i)bluetooth[74+i]=static_cast<uint8_t>((~crc)>>(8*i));
+    assert(touchCrc(bluetooth,sizeof(bluetooth)));
+    TouchSample bt{};assert(decodeSonyTouch(0x0df2,bluetooth,sizeof(bluetooth),bt)&&bt.count==0);
+    bluetooth[12]^=1;assert(!touchCrc(bluetooth,sizeof(bluetooth)));
+    assert(!decodeSonyTouch(0x0df2,bluetooth,sizeof(bluetooth),bt));
+    assert(!touchCrc(nullptr,0)&&!touchCrc(bluetooth,3));
     uint8_t report[64]{};report[0]=1;report[33]=7;report[34]=0xdc;report[35]=0x05;report[36]=0x19;report[37]=0x80;
     TouchSample a{};assert(decodeSonyTouch(0x0df2,report,64,a)&&a.count==1&&a.x==1500&&a.y==400);
     SwipeGesture g;assert(!g.sample({},100));assert(!g.sample({1,7,1500,400,false},120));

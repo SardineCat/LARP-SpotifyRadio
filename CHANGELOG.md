@@ -1,5 +1,7 @@
 # 2.0.1-beta.1 (development)
 
+- Pre-review cleanup: table-based Bluetooth CRC, consolidated live registry header read, bounded headphone session discovery with confirmed gameplay gating, and CRC corruption regression tests.
+
 - Diagnostic reports now identify the compiled installer version and SHA-256 of the exporting EXE; no hardcoded legacy diagnostic version. Build-time regression checks prevent stale version strings.
 
 - Request playback on confirmed headphone tune/equip, retain confirmed power-off pause and receiver handoff rules, and wake desktop transport on receiver changes.

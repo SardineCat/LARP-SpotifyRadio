@@ -32,3 +32,10 @@ The game resolves the action tokens to artwork; no new proprietary game files or
 - Cache smoothing coefficients for repeated PCM packet sizes; skip mixing only on true silent blocks with zero filter state, while advancing the original gain/cabin envelopes. Skip RMS accumulation when normalization is disabled; peak limiting remains. Sample rate, fade constants, buffer sizes and spatial settings are unchanged.
 - Single matching media session bypasses sorting and ranking calls; ambiguous-session selection and metadata refresh intervals remain unchanged.
 - Added regression coverage for retry timing and exact cached coefficients. Windows build, real-world CPU/frame-time/audio measurements and integrated game testing are still required.
+
+## Pre-review cleanup
+- Use a compile-time CRC-32 table for Bluetooth Sony reports, with an independent bitwise regression oracle and corruption rejection.
+- Read adjacent registry count and pointer in one checked memory read, retaining per-widget identity validation.
+- Headphone equip requests wait for confirmed gameplay and an unambiguous media session for up to two seconds; at most one explicit play attempt. Confirmed power-off retains the existing stable-stop guard.
+- Diagnostic exports identify the compiled installer version and exact EXE SHA-256. One-click builder provisions the verified Node runtime automatically and embeds it in the EXE.
+- Standalone alpha.35 hardware validation is not an integrated beta certification. Windows build/self-tests, actual equip/remove behavior, both loaders and all sources require confirmation before merge. No measured FPS or CPU gain is claimed.

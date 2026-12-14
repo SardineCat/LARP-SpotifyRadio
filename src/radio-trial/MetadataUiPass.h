@@ -64,8 +64,13 @@ struct LiveRegistry {
 };
 
 bool readRegistry(uintptr_t context, LiveRegistry& result) {
-    return context && read(context + 0x12e4, result.count) &&
-        read(context + 0x12e8, result.slots) && result.slots && result.count;
+    // The count and unaligned slot pointer are adjacent in this verified ABI.
+    // Copy their bytes rather than assuming C++ struct padding or alignment.
+    uint8_t header[sizeof(uint32_t)+sizeof(uintptr_t)]{};
+    if(!context || !read(context+0x12e4,header)) return false;
+    std::memcpy(&result.count,header,sizeof(result.count));
+    std::memcpy(&result.slots,header+sizeof(result.count),sizeof(result.slots));
+    return result.slots && result.count;
 }
 
 uintptr_t liveText(LiveRegistry registry, uint32_t index, uint32_t expectedName) {

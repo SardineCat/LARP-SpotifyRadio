@@ -4,14 +4,29 @@
 #include <cstdint>
 #include <cstddef>
 #include <cstdlib>
+#include <array>
 namespace controller_track {
 inline bool sonyTouchProduct(unsigned vid,unsigned pid){
     return vid==0x054c&&(pid==0x05c4||pid==0x09cc||pid==0x0ce6||pid==0x0df2);
 }
 struct TouchSample{unsigned count=0,id=0;int x=0,y=0;bool clicked=false;};
+// Compile-time CRC-32 table: one lookup per Bluetooth report byte, with
+// the same polynomial and HID input prefix as the original bitwise check.
+constexpr std::array<uint32_t,256> makeTouchCrcTable() {
+    std::array<uint32_t,256> table{};
+    for(unsigned i=0;i<table.size();++i){
+        uint32_t value=i;
+        for(unsigned bit=0;bit<8;++bit)
+            value=(value>>1)^((value&1)?0xedb88320u:0u);
+        table[i]=value;
+    }
+    return table;
+}
+inline constexpr auto touchCrcTable=makeTouchCrcTable();
 inline bool touchCrc(const uint8_t* p,size_t n){
+    if(!p||n<4)return false;
     uint32_t crc=0xffffffffu;
-    auto byte=[&](uint8_t b){crc^=b;for(int i=0;i<8;++i)crc=(crc>>1)^((crc&1)?0xedb88320u:0u);};
+    auto byte=[&](uint8_t b){crc=(crc>>8)^touchCrcTable[(crc^b)&0xffu];};
     byte(0xa1);for(size_t i=0;i<n-4;++i)byte(p[i]);
     uint32_t expected=0;for(unsigned i=0;i<4;++i)expected|=uint32_t(p[n-4+i])<<(8*i);
     return ~crc==expected;
