@@ -1,3 +1,9 @@
+# 2.1.0-alpha.2 (development)
+
+- Add Steam Deck detection and shared Sony/Valve swipe recognition for host-exposed SDL3 touchpads. Left pad by default; optional right or both. Independent Steam Controller and Deck gesture switches.
+- Confirmed vehicle radio activation now requests explicit Play across desktop and local sources, even when the optional first-tune preference is disabled. Preserve manual pause while the same receiver remains active; rearm after verified power-off or station change.
+- Add source-level vehicle activation and touchpad regression fixtures; retain existing peak limits, debounce and native glyph rendering.
+
 # 2.1.0-alpha.1 (development)
 
 - Experimental native Steam Controller trigger support through the host's existing SDL3 gamepads; reuse game-rendered LT/RT action glyphs with no new overlay or SDL dependency. Existing Steam Input XInput emulation remains supported.
