@@ -481,13 +481,18 @@ void trial() {
         GetPrivateProfileIntW(L"Controls",L"NativeActionGlyphs",1,settingsFile.c_str())==1);
     wchar_t touchMode[16]{};
     const DWORD touchLength=GetEnvironmentVariableW(L"LARP_DS_TOUCHPAD",touchMode,16);
-    const bool swipesEnabled=controlsEnabled && GetPrivateProfileIntW(L"Controls",L"TouchpadSwipes",1,settingsFile.c_str())==1 &&
-        touchLength==3 && !_wcsicmp(touchMode,L"map");
+    const bool touchpadSwipes=controlsEnabled && GetPrivateProfileIntW(L"Controls",L"TouchpadSwipes",1,settingsFile.c_str())==1;
+    const bool swipesEnabled=touchpadSwipes && touchLength==3 && !_wcsicmp(touchMode,L"map");
+    const bool steamSwipes=touchpadSwipes && GetPrivateProfileIntW(L"Controls",L"SteamTouchpadSwipes",1,settingsFile.c_str())==1;
+    const bool deckSwipes=touchpadSwipes && GetPrivateProfileIntW(L"Controls",L"SteamDeckTouchpadSwipes",1,settingsFile.c_str())==1;
+    const unsigned configuredPad=GetPrivateProfileIntW(L"Controls",L"SteamTouchpadMode",0,settingsFile.c_str());
+    const unsigned steamPadMode=configuredPad<=2?configuredPad:0;
     if(swipesEnabled)logLine("[SpotifyControls] Sony swipe path enabled (map).");
     else logLine("[SpotifyControls] Sony swipe path disabled; requires LARP_DS_TOUCHPAD=map.");
     const bool steamControllers=GetPrivateProfileIntW(L"Controls",L"SteamControllerSdl",1,settingsFile.c_str())==1;
     controller_track::Input triggerInput(steamControllers);
-    bool loggedSteam=false;
+    bool loggedSteam=false,loggedValveTouch=false;
+    const bool valveSwipes=steamSwipes||deckSwipes;
     // Stable buffers for overlapped reads, matching the process-lifetime native hooks.
     auto* touch=swipesEnabled?new controller_track::SonyTouchReader():nullptr;
     uint64_t lastTrackInput=0;
@@ -732,7 +737,7 @@ void trial() {
         }
         wasSelected = selected;
         // Sample direct input on the game thread. The remaining work keeps its 50 ms cadence.
-        const bool playSwipe=swipesEnabled && gameplay && bridge &&
+        const bool playSwipe=(swipesEnabled||valveSwipes) && gameplay && bridge &&
             controller_track::playbackEligible(seated,selected,device==FootMode::Headgear,
                 device==FootMode::Portable,index==noStation,audible,retuning,
                 receiverOff||headgearMuted||personal.poweredOff(),paused,cinematic);
@@ -751,12 +756,27 @@ void trial() {
             }
             unsigned pressed=trackControls.pollTrack(pid,open,open&&focused&&triggersEnabled,triggerInput.legacyPad());
             if(trigger)pressed|=trigger>0?2u:4u;
-            const bool allowSwipe=touch && focused && (open||playSwipe) && !spatialPaused(*spatial) &&
+            const bool allowSwipe=(touch||valveSwipes) && focused && (open||playSwipe) && !spatialPaused(*spatial) &&
                 bridge && InterlockedCompareExchange(&bridge->pauseStatus,0,0)==1;
             const unsigned owner = allowSwipe ? (seated ? 1u : device==FootMode::Headgear ? 2u : 3u) : 0u;
-            if(touch && owner!=touchOwner){touch->reset();touchOwner=owner;}
-            const int swipe=touch?touch->poll(inputNow,allowSwipe&&!triggerInput.down()&&!pressed&&
-                (!lastTrackInput||inputNow-lastTrackInput>=180)):0;
+            if(owner!=touchOwner){
+                if(touch)touch->reset();
+                triggerInput.resetSteamTouch();
+                touchOwner=owner;
+            }
+            const bool swipeGate=allowSwipe&&!triggerInput.down()&&!pressed&&
+                (!lastTrackInput||inputNow-lastTrackInput>=180);
+            const int sonySwipe=touch?touch->poll(inputNow,swipeGate):0;
+            const int valveSwipe=valveSwipes?triggerInput.pollSteamTouch(inputNow,swipeGate,
+                steamSwipes,deckSwipes,steamPadMode):0;
+            const bool valveTouchAvailable=valveSwipes&&triggerInput.steamTouchAvailable(steamSwipes,deckSwipes,steamPadMode);
+            if(valveTouchAvailable&&!loggedValveTouch){
+                logLine("[SpotifyControls] Valve SDL touchpads available; shared swipe engine enabled.");
+                loggedValveTouch=true;
+            }
+            // One command across physical, virtual and Sony paths; competing
+            // gesture completions cancel rather than producing two skips.
+            const int swipe=sonySwipe&&valveSwipe?0:sonySwipe?sonySwipe:valveSwipe;
             if(swipe)pressed|=swipe>0?2u:4u;
             // Query the native tuner only when there is a real command to send.
             bool currentStation=false;
@@ -767,7 +787,9 @@ void trial() {
             }
             if (currentStation && (swipe?allowSwipe:ownSelectorOpen())) {
                 lastTrackInput=inputNow;
-                if(swipe)logLine(swipe>0?"[SpotifyControls] Sony swipe left: next.":"[SpotifyControls] Sony swipe right: previous.");
+                if(swipe)logLine(valveSwipe?
+                    (swipe>0?"[SpotifyControls] Valve swipe left: next.":"[SpotifyControls] Valve swipe right: previous."):
+                    (swipe>0?"[SpotifyControls] Sony swipe left: next.":"[SpotifyControls] Sony swipe right: previous."));
                 if (folderSource) {
                     const HANDLE mapping = OpenFileMappingW(FILE_MAP_WRITE, FALSE, folderMapping.c_str());
                     if (mapping) {
@@ -792,7 +814,7 @@ void trial() {
             if (sampledAt >= nextUpdate) break;
             const auto remaining = static_cast<DWORD>(nextUpdate - sampledAt);
             // With no Sony HID device, discovery at the outer 50 ms cadence is enough.
-            const bool fastInput = open || (allowSwipe && touch->hasDevices());
+            const bool fastInput = open || (allowSwipe && ((touch&&touch->hasDevices())||valveTouchAvailable));
             scriptWait(fastInput ? (std::min)(remaining, folder_radio::selectorInputInterval) : remaining);
         } while (!radioStopping.load() && GetTickCount64() < nextUpdate);
     }

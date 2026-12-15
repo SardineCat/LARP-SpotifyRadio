@@ -5,6 +5,7 @@
 #include "../src/radio-trial/NativeTrackPrompt.h"
 #include "../src/radio-trial/ControllerTrackLogic.h"
 #include "../src/radio-trial/SonyTouch.h"
+#include "../src/radio-trial/ValveTouch.h"
 #include "../src/spatial-radio/AudioBlockMath.h"
 int main(){
     using namespace controller_track;
@@ -29,6 +30,34 @@ int main(){
     assert(valveController(0x28de,"Valve Steam Controller (2026)"));
     assert(!valveController(0x045e,"Steam Controller")&&!valveController(0x28de,nullptr));
     assert(!valveController(0x28de,"USB Receiver"));
+    assert(valveDevice(0x28de,"Steam Deck")==ValveDevice::Deck);
+    assert(valveDevice(0x28de,"Valve Steam Controller")==ValveDevice::Controller);
+    assert(valveDevice(0x045e,"Steam Deck")==ValveDevice::None);
+    assert(valvePadSelected(0,0)&&!valvePadSelected(0,1)&&valvePadSelected(1,1));
+    assert(valvePadSelected(2,0)&&valvePadSelected(2,1)&&!valvePadSelected(2,2));
+    ValveTouchPair pads;
+    TouchSample points[2]{};
+    bool valid[2]{true,true};
+    auto samplePad=[&](unsigned pad,float x,float y){points[pad]={};assert(valveTouchPoint(points[pad],0,x,y));};
+    assert(!pads.sample(0,points,valid,100));
+    samplePad(0,.8f,.5f);assert(!pads.sample(0,points,valid,120));
+    samplePad(0,.3f,.5f);assert(!pads.sample(0,points,valid,200));
+    points[0]={};assert(pads.sample(0,points,valid,260)==1);
+    samplePad(1,.2f,.5f);assert(!pads.sample(0,points,valid,300));
+    samplePad(1,.8f,.5f);assert(!pads.sample(0,points,valid,380));
+    points[1]={};assert(!pads.sample(0,points,valid,440));
+    assert(!pads.sample(1,points,valid,450));
+    samplePad(1,.2f,.5f);assert(!pads.sample(1,points,valid,470));
+    samplePad(1,.8f,.5f);assert(!pads.sample(1,points,valid,550));
+    points[1]={};assert(pads.sample(1,points,valid,600)==-1);
+    pads.reset();assert(!pads.sample(2,points,valid,610));
+    samplePad(0,.8f,.5f);samplePad(1,.2f,.5f);assert(!pads.sample(2,points,valid,630));
+    samplePad(0,.3f,.5f);samplePad(1,.8f,.5f);assert(!pads.sample(2,points,valid,710));
+    points[0]=points[1]={};assert(!pads.sample(2,points,valid,760));
+    samplePad(0,.8f,.5f);assert(!pads.sample(0,points,valid,780));
+    samplePad(0,.3f,.5f);points[0].clicked=true;assert(!pads.sample(0,points,valid,860));
+    points[0]={};assert(!pads.sample(0,points,valid,900));
+    assert(!valveTouchPoint(points[0],0,-1,.5f));
     assert(sdlTrigger(-1)==0&&sdlTrigger(0)==0&&sdlTrigger(32767)==255);
     assert(sdlTrigger(16384)==128);
     TriggerLatch steamLatch;

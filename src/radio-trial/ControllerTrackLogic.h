@@ -16,8 +16,9 @@ constexpr unsigned sdlTrigger(int value) {
     return value<=0?0u:value>=32767?255u:
         (static_cast<unsigned>(value)*255u+16383u)/32767u;
 }
-inline bool valveController(uint16_t vendor,const char* name) {
-    if(vendor!=0x28de||!name)return false;
+enum class ValveDevice {None,Controller,Deck};
+inline ValveDevice valveDevice(uint16_t vendor,const char* name) {
+    if(vendor!=0x28de||!name)return ValveDevice::None;
     constexpr char prefix[]="steam controller";
     constexpr char valve[]="valve steam controller";
     const auto starts=[&](const char* wanted){
@@ -29,7 +30,11 @@ inline bool valveController(uint16_t vendor,const char* name) {
         }
         return true;
     };
-    return starts(prefix)||starts(valve);
+    if(starts("steam deck")||starts("valve steam deck"))return ValveDevice::Deck;
+    return starts(prefix)||starts(valve)?ValveDevice::Controller:ValveDevice::None;
+}
+inline bool valveController(uint16_t vendor,const char* name) {
+    return valveDevice(vendor,name)!=ValveDevice::None;
 }
 struct TriggerLatch {
     unsigned held=0;

@@ -27,6 +27,13 @@ public:
     bool steamActive()const{return device>=20&&device<24;}
     bool down()const{return held!=0;}
     WORD legacyPad()const{return firstXboxButtons;}
+    void resetSteamTouch(){steam.resetTouch();}
+    bool steamTouchAvailable(bool controllers,bool deck,unsigned mode)const{
+        return steam.hasTouch(controllers,deck,mode);
+    }
+    int pollSteamTouch(uint64_t now,bool allow,bool controllers,bool deck,unsigned mode){
+        return steam.pollTouch(now,allow,controllers,deck,mode);
+    }
     int poll(uint64_t now,bool allow){
         if(!allow){edge.reset();latch.reset();held=0;firstXboxButtons=0;device=UINT32_MAX;choice.device=UINT32_MAX;steamId=0;steam.reset();return 0;}
         XINPUT_STATE xbox[4]{};JOYINFOEX sony[16]{};
