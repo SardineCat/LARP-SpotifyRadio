@@ -1,5 +1,7 @@
 # 2.1.0-alpha.1 (development)
 
+- Experimental native Steam Controller trigger support through the host's existing SDL3 gamepads; reuse game-rendered LT/RT action glyphs with no new overlay or SDL dependency. Existing Steam Input XInput emulation remains supported.
+
 - Experimental dedicated Apple Music source and separate verified output settings.
 - Volume Booster (0–200%), first-tune autoplay and track popups generalized across sources; preserve legacy preferences and per-source gains.
 - Native station and track labels, diagnostics and installer source controls updated. Windows verification is pending.

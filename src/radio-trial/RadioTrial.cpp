@@ -485,7 +485,9 @@ void trial() {
         touchLength==3 && !_wcsicmp(touchMode,L"map");
     if(swipesEnabled)logLine("[SpotifyControls] Sony swipe path enabled (map).");
     else logLine("[SpotifyControls] Sony swipe path disabled; requires LARP_DS_TOUCHPAD=map.");
-    controller_track::Input triggerInput;
+    const bool steamControllers=GetPrivateProfileIntW(L"Controls",L"SteamControllerSdl",1,settingsFile.c_str())==1;
+    controller_track::Input triggerInput(steamControllers);
+    bool loggedSteam=false;
     // Stable buffers for overlapped reads, matching the process-lifetime native hooks.
     auto* touch=swipesEnabled?new controller_track::SonyTouchReader():nullptr;
     uint64_t lastTrackInput=0;
@@ -734,6 +736,10 @@ void trial() {
             const bool focused=(open||playSwipe)&&personal_radio_input::foreground();
             const int trigger=triggerInput.poll(inputNow,open&&focused&&triggersEnabled);
             metadata_preview::nativeTrackController.store(triggerInput.connected(),std::memory_order_relaxed);
+            if(triggerInput.steamActive()&&!loggedSteam){
+                logLine("[SpotifyControls] Valve Steam Controller via host SDL3; native action glyphs follow runner prompt style.");
+                loggedSteam=true;
+            }
             unsigned pressed=trackControls.pollTrack(pid,open,open&&focused&&triggersEnabled,triggerInput.legacyPad());
             if(trigger)pressed|=trigger>0?2u:4u;
             const bool allowSwipe=touch && focused && (open||playSwipe) && !spatialPaused(*spatial) &&

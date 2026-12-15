@@ -10,6 +10,27 @@ struct DeviceProbe {
     bool due(uint64_t now) const { return now >= retryAt; }
     void result(uint64_t now, bool connected) { retryAt = connected ? 0 : now + 1000; }
 };
+// SDL trigger axes use 0..32767, unlike XInput's 0..255.
+// Match the existing trigger thresholds using rounded conversion.
+constexpr unsigned sdlTrigger(int value) {
+    return value<=0?0u:value>=32767?255u:
+        (static_cast<unsigned>(value)*255u+16383u)/32767u;
+}
+inline bool valveController(uint16_t vendor,const char* name) {
+    if(vendor!=0x28de||!name)return false;
+    constexpr char prefix[]="steam controller";
+    constexpr char valve[]="valve steam controller";
+    const auto starts=[&](const char* wanted){
+        const char* cursor=name;
+        for(;*wanted;++wanted,++cursor){
+            char c=*cursor;
+            if(c>='A'&&c<='Z')c=static_cast<char>(c-'A'+'a');
+            if(c!=*wanted)return false;
+        }
+        return true;
+    };
+    return starts(prefix)||starts(valve);
+}
 struct TriggerLatch {
     unsigned held=0;
     unsigned sample(unsigned left,unsigned right) {
@@ -38,10 +59,13 @@ struct TrackEdge {
 };
 struct PadChoice {
     unsigned device=UINT32_MAX;
-    unsigned pick(unsigned firstXbox,unsigned firstSony,unsigned activeXbox,unsigned activeSony,bool present){
+    unsigned pick(unsigned firstXbox,unsigned firstSony,unsigned activeXbox,unsigned activeSony,bool present,
+                  unsigned firstSteam=UINT32_MAX,unsigned activeSteam=UINT32_MAX){
         if(activeSony!=UINT32_MAX)device=activeSony;
+        else if(activeSteam!=UINT32_MAX)device=activeSteam;
         else if(activeXbox!=UINT32_MAX)device=activeXbox;
-        else if(!present)device=firstSony!=UINT32_MAX?firstSony:firstXbox;
+        else if(!present)device=firstSony!=UINT32_MAX?firstSony:
+            firstSteam!=UINT32_MAX?firstSteam:firstXbox;
         return device;
     }
 };

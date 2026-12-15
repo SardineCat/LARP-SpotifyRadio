@@ -25,6 +25,21 @@ int main(){
         assert(smoothing.normalization==1.0f-std::exp(-seconds/4.0f));
         assert(smoothing.blend==1.0f-std::exp(-seconds*1000.0f/fade));
     }
+    assert(valveController(0x28de,"Steam Controller"));
+    assert(valveController(0x28de,"Valve Steam Controller (2026)"));
+    assert(!valveController(0x045e,"Steam Controller")&&!valveController(0x28de,nullptr));
+    assert(!valveController(0x28de,"USB Receiver"));
+    assert(sdlTrigger(-1)==0&&sdlTrigger(0)==0&&sdlTrigger(32767)==255);
+    assert(sdlTrigger(16384)==128);
+    TriggerLatch steamLatch;
+    assert(steamLatch.sample(sdlTrigger(32767),0)==1);
+    assert(steamLatch.sample(sdlTrigger(9000),0)==1);
+    assert(steamLatch.sample(0,0)==0);
+    PadChoice choice;
+    assert(choice.pick(UINT32_MAX,UINT32_MAX,UINT32_MAX,UINT32_MAX,false,20)==20);
+    assert(choice.pick(0,4,0,UINT32_MAX,true,20,20)==20);
+    assert(choice.pick(0,4,0,4,true,20,20)==4);
+    assert(choice.pick(0,UINT32_MAX,UINT32_MAX,UINT32_MAX,false)==0);
     TriggerLatch t;assert(t.sample(95,0)==0);assert(t.sample(96,0)==1);assert(t.sample(60,0)==1);assert(t.sample(47,0)==0);
     TrackEdge e;assert(!e.sample(1,10));assert(!e.sample(0,20));assert(!e.sample(0,120));assert(e.sample(1,130)==-1);
     assert(!e.sample(1,140));assert(!e.sample(0,150));assert(!e.sample(0,250));assert(!e.sample(3,260));assert(!e.sample(2,270));

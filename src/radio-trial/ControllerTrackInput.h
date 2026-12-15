@@ -4,6 +4,7 @@
 #include <Xinput.h>
 #include <mmsystem.h>
 #include "ControllerTrackLogic.h"
+#include "SteamControllerSdl.h"
 namespace controller_track {
 class Input {
     struct History {bool present=false;DWORD packet=0,buttons=0,x=0,y=0,z=0,r=0,u=0,v=0;};
@@ -17,12 +18,17 @@ class Input {
     PadChoice choice;
     unsigned device=UINT32_MAX, held=0;
     WORD firstXboxButtons=0;
+    SteamControllerSdl steam;
+    uint32_t steamId=0;
+    bool steamEnabled=true;
 public:
+    explicit Input(bool enableSteam=true):steamEnabled(enableSteam){}
     bool connected()const{return device!=UINT32_MAX;}
+    bool steamActive()const{return device>=20&&device<24;}
     bool down()const{return held!=0;}
     WORD legacyPad()const{return firstXboxButtons;}
     int poll(uint64_t now,bool allow){
-        if(!allow){edge.reset();latch.reset();held=0;firstXboxButtons=0;device=UINT32_MAX;choice.device=UINT32_MAX;return 0;}
+        if(!allow){edge.reset();latch.reset();held=0;firstXboxButtons=0;device=UINT32_MAX;choice.device=UINT32_MAX;steamId=0;steam.reset();return 0;}
         XINPUT_STATE xbox[4]{};JOYINFOEX sony[16]{};
         bool presentX[4]{},presentS[16]{};
         unsigned firstX=UINT32_MAX,firstS=UINT32_MAX,activeX=UINT32_MAX,activeS=UINT32_MAX;
@@ -69,14 +75,27 @@ public:
                 moved(old.z,s.dwZpos)||moved(old.r,s.dwRpos)||moved(old.u,s.dwUpos)||moved(old.v,s.dwVpos)))activeS=i+4;
             old={true,0,s.dwButtons,s.dwXpos,s.dwYpos,s.dwZpos,s.dwRpos,s.dwUpos,s.dwVpos};
         }
+        SteamControllerSdl::Sample valve[4]{};
+        if(steamEnabled)steam.poll(now,valve);
+        unsigned firstV=UINT32_MAX,activeV=UINT32_MAX;
+        for(unsigned i=0;i<4;++i)if(valve[i].present){
+            if(firstV==UINT32_MAX)firstV=i+20;
+            if(valve[i].active)activeV=i+20;
+        }
         const auto prior=choice.device;
-        const bool present=prior<4?presentX[prior]:prior<20?presentS[prior-4]:false;
-        if(present&&held){activeX=activeS=UINT32_MAX;}
-        const auto chosen=choice.pick(firstX,firstS,activeX,activeS,present);
-        if(chosen!=device){edge.reset();latch.reset();device=chosen;}
+        const bool present=prior<4?presentX[prior]:prior<20?presentS[prior-4]:
+            prior<24?valve[prior-20].present&&valve[prior-20].id==steamId:false;
+        // A held trigger owns the one shared edge. Steam Input's virtual
+        // XInput copy cannot send a second command through another slot.
+        if(present&&held){activeX=activeS=activeV=UINT32_MAX;}
+        const auto chosen=choice.pick(firstX,firstS,activeX,activeS,present,
+            firstV,activeV);
+        const uint32_t nextSteamId=chosen>=20&&chosen<24?valve[chosen-20].id:0;
+        if(chosen!=device||nextSteamId!=steamId){edge.reset();latch.reset();device=chosen;steamId=nextSteamId;}
         held=0;
         if(device<4)held=latch.sample(xbox[device].Gamepad.bLeftTrigger,xbox[device].Gamepad.bRightTrigger);
         else if(device<20)held=((sony[device-4].dwButtons&JOY_BUTTON7)?1u:0u)|((sony[device-4].dwButtons&JOY_BUTTON8)?2u:0u);
+        else if(device<24)held=latch.sample(valve[device-20].left,valve[device-20].right);
         else {edge.reset();latch.reset();return 0;}
         return edge.sample(held,now);
     }
