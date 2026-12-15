@@ -851,11 +851,12 @@ int runFolderMode(DWORD pid, const RadioLifetime& game, SpatialBridge* spatial, 
         if (wheel) {  // the game's pause or map screen pauses the music, and resumes it only if we paused it
             const LONG screen = wheel->pauseStatus;
             const LONG device = InterlockedCompareExchange(&wheel->deviceTransport, 0, 0);
-            if (screen != 2 && device != lastDeviceCommand) {
+            const auto tick = static_cast<ULONGLONG>(InterlockedCompareExchange64(&wheel->tick, 0, 0));
+            if (screen == 1 && device != lastDeviceCommand &&
+                tick && (now <= tick || now - tick <= 1000)) {
                 lastDeviceCommand = device;
                 const auto mode = spotify_radio::deviceTransportMode(static_cast<uint32_t>(device));
-                const auto tick = static_cast<ULONGLONG>(InterlockedCompareExchange64(&wheel->tick, 0, 0));
-                if (tick && (now <= tick || now - tick <= 1000) && !(cmd & (folder_radio::kPlay | folder_radio::kPause))) {
+                if (!(cmd & (folder_radio::kPlay | folder_radio::kPause))) {
                     const bool firstTune=spotify_radio::deviceListening(mode) && !seenReceiver;
                     if (spotify_radio::deviceListening(mode)) seenReceiver=true;
                     if (mode == spotify_radio::DeviceTransport::Stopped && (player.playing() || pausedByGame)) {
@@ -863,9 +864,11 @@ int runFolderMode(DWORD pid, const RadioLifetime& game, SpatialBridge* spatial, 
                         pausedByReceiver = true;
                         pausedByGame = false;
                     } else if (mode == spotify_radio::DeviceTransport::HeadgearListening ||
+                               spotify_radio::deviceVehiclePlay(static_cast<uint32_t>(device)) ||
                                (firstTune && autoPlayOnTune) || (spotify_radio::deviceListening(mode) && pausedByReceiver)) {
                         player.command(folder_radio::kPlay);
                         pausedByReceiver = false;
+                        pausedByGame = false;
                     }
                 }
             }

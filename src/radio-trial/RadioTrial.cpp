@@ -506,6 +506,7 @@ void trial() {
         : "[SpotifyPersonal] On-foot native unavailable. Manual device shortcuts only.");
     spotify_radio::PersonalRadio personal;
     spotify_radio::ReceiverTransport receiverTransport;
+    spotify_radio::VehicleActivation vehicleActivation;
     personal_radio_input::Input personalInput;
     auto previousDevice = spotify_radio::FootMode::Off;
     auto previousIntent = spotify_radio::DeviceTransport::Idle;
@@ -629,12 +630,19 @@ void trial() {
                 previousPortableVolume = portableVolume;
             }
         }
+        bool vehiclePlay=false;
         if (!paused) {
             const bool vehicleListening = !headgearMuted &&
                 (vehicleAudio || (seated && selected && sample.spotifyReceiver && !receiverOff));
             const bool switchedOff = seated && receiverOff && (selected || sample.spotifyReceiver || index == noStation);
             const bool otherStation = index < stockCount && !selected;
             const bool stationChanging = retuning || otherStation;
+            const bool vehicleOn=seated && selected && sample.spotifyReceiver &&
+                sample.receiverAllowed && !receiverOff && !powerSuppressed;
+            // Do not mistake an unavailable power sample or retuning for off.
+            const bool vehicleOff=seated && (switchedOff || otherStation ||
+                (sample.spotifyReceiver && sample.stockCanPlay==0));
+            vehiclePlay=vehicleActivation.sample(seated,vehicleOn,vehicleOff,retuning,now);
             // During an inconclusive headset tuner sample retain the receiver,
             // but keep its game audio muted until our station is confirmed.
             const bool personalListening = device != FootMode::Off && (!headgearMuted || !stationChanging);
@@ -704,8 +712,9 @@ void trial() {
             InterlockedExchange(&bridge->selected, listening ? 1 : 0);
             InterlockedExchange64(&bridge->tick, static_cast<LONG64>(GetTickCount64()));
             const auto intent = receiverTransport.current();
-            if (intent != previousIntent) {
-                const auto command = spotify_radio::deviceTransportWord(++deviceSerial, intent);
+            if (intent != previousIntent || vehiclePlay) {
+                const auto command = spotify_radio::deviceTransportWord(++deviceSerial, intent,vehiclePlay);
+                if(spotify_radio::deviceVehiclePlay(command)) logLine("[SpotifyControls] Confirmed vehicle radio activation: request play.");
                 InterlockedExchange(&bridge->deviceTransport, static_cast<LONG>(command));
                 previousIntent = intent;
                 if (trackReady) SetEvent(trackReady);

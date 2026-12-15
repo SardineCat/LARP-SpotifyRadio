@@ -15,9 +15,38 @@ inline bool deviceListening(DeviceTransport mode) {
     return mode == DeviceTransport::Listening || mode == DeviceTransport::HeadgearListening;
 }
 
-inline uint32_t deviceTransportWord(uint32_t serial, DeviceTransport mode) {
-    return (serial << 2) | static_cast<uint32_t>(mode);
+// Low two bits retain the existing mode ABI. Bit 31 is an explicit, one-shot
+// vehicle activation request; the remaining 29 bits are the event serial.
+constexpr uint32_t vehiclePlayFlag = 0x80000000u;
+inline uint32_t deviceTransportWord(uint32_t serial, DeviceTransport mode, bool vehiclePlay=false) {
+    return ((serial & 0x1fffffffu) << 2) | static_cast<uint32_t>(mode) |
+        (vehiclePlay && mode==DeviceTransport::Listening ? vehiclePlayFlag : 0u);
 }
+inline bool deviceVehiclePlay(uint32_t word) {
+    return (word & vehiclePlayFlag) && (word & 3u)==static_cast<uint32_t>(DeviceTransport::Listening);
+}
+
+// A positive native receiver sample is necessary to start. An unknown sample
+// or retune is not a new power cycle. A stable off/other-station sample rearms.
+class VehicleActivation {
+    bool active=false, pending=false;
+    uint64_t inactiveAt=0;
+public:
+    bool sample(bool seated,bool confirmedOn,bool confirmedOff,bool retuning,uint64_t now) {
+        if(!seated){*this={};return false;}
+        if(retuning){pending=false;return false;}
+        if(confirmedOn){
+            pending=false;
+            if(active)return false;
+            active=true;
+            return true;
+        }
+        if(!confirmedOff){pending=false;return false;}
+        if(!pending){pending=true;inactiveAt=now;}
+        else if(now>=inactiveAt && now-inactiveAt>=250){active=false;}
+        return false;
+    }
+};
 
 inline DeviceTransport deviceTransportMode(uint32_t word) {
     return static_cast<DeviceTransport>(word & 3u);

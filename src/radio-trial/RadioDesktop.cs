@@ -20,6 +20,8 @@ internal static class RadioDesktop {
     const int ArtistOffset=224;
     const int DeviceTransportOffset=428;
     const int DeviceListening=1, DeviceStopped=2, DeviceHeadgearListening=3;
+    const int VehiclePlayFlag=unchecked((int)0x80000000u);
+    static bool ExplicitVehiclePlay(int word) { return (word&VehiclePlayFlag)!=0 && (word&3)==DeviceListening; }
     static readonly object logLock=new object();
     static StreamWriter log;
     static CardState cardState;
@@ -153,7 +155,8 @@ internal static class RadioDesktop {
             GlobalSystemMediaTransportControlsSession owner=null;
             bool receiverOwned=false, sawPaused=false, inMenu=false, seenReceiver=false;
             int lastDevice=0, lastCommand=0;
-            ulong headgearPlayUntil=0;
+            ulong activationPlayUntil=0;
+            bool activationIsVehicle=false;
             var wakes=transportReady==null ? new WaitHandle[]{stop} : new WaitHandle[]{stop,transportReady};
             while (WaitHandle.WaitAny(wakes,100)!=0) {
                 int gameState=view.ReadInt32(28);
@@ -166,26 +169,27 @@ internal static class RadioDesktop {
                     bool receiverChanged=!inMenu && device!=lastDevice;
                     if (receiverChanged) {
                         lastDevice=device;
-                        headgearPlayUntil=mode==DeviceHeadgearListening ? now+2000 : 0;
+                        activationIsVehicle=ExplicitVehiclePlay(device);
+                        bool firstTune=mode==DeviceListening&&!seenReceiver&&autoPlayOnTune;
+                        activationPlayUntil=(mode==DeviceHeadgearListening||activationIsVehicle||firstTune)?now+2000:0;
+                        if(IsListening(mode))seenReceiver=true;
                     }
                     int command=view.ReadInt32(416);
                     if (command!=lastCommand) {
                         lastCommand=command;
                         if (view.ReadInt32(420)==1 && now-tick<=400) {
+                            if ((command&1)!=0) { owner=null; activationPlayUntil=0; }
                             var chosen=UniqueSession(manager,filter);
                             if (chosen!=null) {
-                                if ((command&1)!=0) { owner=null; headgearPlayUntil=0; }
                                 Transport(chosen,command&7);
                                 continue;
                             }
                         }
                     }
-                    bool initialTune=receiverChanged && mode==DeviceListening && !seenReceiver;
-                    if (receiverChanged && IsListening(mode)) seenReceiver=true;
-                    // Wait for a confirmed gameplay state and retry discovery
-                    // only within the equip window. Never repeatedly force play.
-                    if (mode!=DeviceHeadgearListening || now>headgearPlayUntil) headgearPlayUntil=0;
-                    bool headgearPlay=gameState==1 && !inMenu && headgearPlayUntil!=0;
+                    // A confirmed power-on/equip gets one explicit play attempt.
+                    // Missing sessions or controls may become available within the window.
+                    if (!IsListening(mode) || now>activationPlayUntil) activationPlayUntil=0;
+                    bool activationPlay=gameState==1 && !inMenu && activationPlayUntil!=0;
                     if (owner!=null) {
                         if (!Object.Equals(UniqueSession(manager,filter),owner)) {
                             owner=null;
@@ -195,6 +199,7 @@ internal static class RadioDesktop {
                         if (status==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused) sawPaused=true;
                         else if (sawPaused || status==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped) {
                             // Changes made through Windows give control back to the listener.
+                            if(status==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing) activationPlayUntil=0;
                             owner=null;
                             continue;
                         }
@@ -202,30 +207,27 @@ internal static class RadioDesktop {
                         bool resume=ShouldResumePause(receiverOwned,inMenu,mode,sawPaused);
                         if (resume && view.ReadInt32(DeviceTransportOffset)==device && view.ReadInt32(28)!=2) {
                             Note(ChangePlayback(owner,true) ? "Media resumed." : "Media resume not confirmed.");
-                            headgearPlayUntil=0;
+                            activationPlayUntil=0;
                             owner=null;
                         }
                         continue;
                     }
                     bool powerOff=receiverChanged && mode==DeviceStopped;
-                    if (!powerOff && !initialTune && !headgearPlay && !(entered && view.ReadInt32(420)==1)) continue;
+                    if (!powerOff && !activationPlay && !(entered && view.ReadInt32(420)==1)) continue;
                     var session=UniqueSession(manager,filter);
                     if (session==null || view.ReadInt32(DeviceTransportOffset)!=device) continue;
                     var state=session.GetPlaybackInfo().PlaybackStatus;
-                    if (headgearPlay && !entered) {
-                        if (view.ReadInt32(28)!=1) continue;
-                        if (state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing) headgearPlayUntil=0;
-                        else if (state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused ||
-                                 state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped) {
-                            headgearPlayUntil=0;
-                            Note(ChangePlayback(session,true,true) ? "Headphones equipped: play accepted." : "Headphones equipped: play not confirmed.");
+                    if (activationPlay && !entered) {
+                        if (view.ReadInt32(28)!=1 || view.ReadInt32(DeviceTransportOffset)!=device) continue;
+                        if (state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing) activationPlayUntil=0;
+                        else if ((state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused ||
+                                  state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped) &&
+                                 session.GetPlaybackInfo().Controls.IsPlayEnabled) {
+                            activationPlayUntil=0;
+                            string reason=activationIsVehicle?"Vehicle radio on":mode==DeviceHeadgearListening?"Headphones equipped":"Tune-in";
+                            Note(reason+(ChangePlayback(session,true,true) ? ": play accepted." : ": play not confirmed."));
                         }
-                    } else if (initialTune && !entered) {
-                        // Each source's opt-in applies only to its first tune-in.
-                        if (autoPlayOnTune && (state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused ||
-                                               state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped))
-                            Note(ChangePlayback(session,true,true) ? "Tune-in: play accepted." : "Tune-in: play not confirmed.");
-                    } else if (state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing && ChangePlayback(session,false)) {
+                    } else if ((powerOff||entered) && state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing && ChangePlayback(session,false)) {
                         owner=session;
                         receiverOwned=powerOff;
                         sawPaused=false;
@@ -619,6 +621,8 @@ internal static class RadioDesktop {
         if (!AppleMusicMetadataSource("AppleInc.AppleMusicWin_nzyj5cx40ttqa!App") ||
             AppleMusicMetadataSource("Chrome") || AppleMusicMetadataSource("AppleMusic.exe") ||
             SourcePreferences("applemusic")!="AppleMusic" || SourcePreferences("folder")!="LocalMusic") return 26;
+        if (!ExplicitVehiclePlay(VehiclePlayFlag|DeviceListening) ||
+            ExplicitVehiclePlay(DeviceListening) || ExplicitVehiclePlay(VehiclePlayFlag|DeviceStopped)) return 27;
         if (ShouldResumePause(true,false,DeviceListening,false) ||
             ShouldResumePause(true,false,DeviceStopped,true) ||
             ShouldResumePause(true,true,DeviceListening,true) ||

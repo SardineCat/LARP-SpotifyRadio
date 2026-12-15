@@ -568,7 +568,7 @@ sealed class Setup : Form
         confirm.Text = T("Confirm and test", "Confirmar y probar");
         verify.Text = T("Test again", "Repetir prueba");
         diagnose.Text = T("Diagnostics", "Diagnosticar");
-        ytmAutoplay.Text = T("Play on first tune-in", "Reproducir al sintonizar por primera vez");
+        ytmAutoplay.Text = T("Autoplay other receivers", "Reproducción automática de otros receptores");
         ytmPopups.Text = T("Track popups", "Avisos de canción");
         ytmVolumeTitle.Text = T("Volume Booster", "Amplificador de volumen");
         UpdateYtmVolumeLabel();
