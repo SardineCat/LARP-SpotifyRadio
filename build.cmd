@@ -38,6 +38,8 @@ cl /nologo /W4 /EHsc /std:c++17 /O2 /MT "..\tools\verify-native-glyphs.cpp" /lin
 verify-native-glyphs.exe || exit /b 1
 verify-metadata.exe || exit /b 1
 cl /nologo /W4 /EHsc /std:c++17 /O2 /MT "..\tools\verify-personal-radio.cpp" /link /OUT:verify-personal-radio.exe || exit /b 1
+cl /nologo /W4 /EHsc /std:c++17 /O2 /MT "..\tools\verify-source-settings.cpp" /link /OUT:verify-source-settings.exe || exit /b 1
+verify-source-settings.exe || exit /b 1
 verify-personal-radio.exe || exit /b 1
 cl /nologo /W4 /EHsc /std:c++17 /O2 /MT "..\tools\verify-controls.cpp" /link /OUT:verify-controls.exe || exit /b 1
 (

@@ -5,7 +5,7 @@ param([Parameter(Mandatory=$true)][string]$AssetDirectory)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $original = [Drawing.Image]::FromFile((Join-Path $AssetDirectory 'YTMusicRadio.png'))
-$tile = New-Object Drawing.Bitmap 512,512
+$tile = [Drawing.Bitmap]::new(512,512)
 $graphics = [Drawing.Graphics]::FromImage($tile)
 $graphics.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::AntiAlias
 $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
@@ -54,7 +54,8 @@ try {
     $graphics.FillEllipse($ink,221,251,35,25)
     $graphics.FillEllipse($ink,257,239,35,25)
     # Keep the original sunset and lower silhouettes at the top of the title.
-    $graphics.FillRectangle([Drawing.SolidBrush]::new($dark),0,327,512,185)
+    $background = [Drawing.SolidBrush]::new($dark)
+    try {$graphics.FillRectangle($background,0,327,512,185)} finally {$background.Dispose()}
     Draw-Title 'APPLE MUSIC' 341 438 76 $ink
     Draw-Title 'R A D I O' 434 264 34 $accent
     $graphics.FillRectangle($accent,61,449,42,7)

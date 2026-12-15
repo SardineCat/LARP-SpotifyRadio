@@ -1422,6 +1422,14 @@ sealed class Setup : Form
                 form.language.SelectedIndex = 0;
                 if (form.source.SelectedIndex != 0 || (string)form.source.Items[1] != "Local music" ||
                     !form.confirm.Enabled || !form.verify.Enabled) return 22;
+                foreach(string mode in new[]{"app","folder","ytmdesktop","applemusic"}) {
+                    form.layout.sourceMode=mode;
+                    form.UpdateButtons();
+                    if(!form.ytmVolume.Enabled || !form.ytmAutoplay.Enabled || !form.ytmPopups.Enabled ||
+                        form.ytmVolume.Maximum!=200 || form.ytmVolumeTitle.Text!="Volume Booster") return 26;
+                    if(Same(mode,"applemusic") && (form.source.SelectedIndex!=3 ||
+                        !form.confirm.Enabled || !form.verify.Enabled)) return 27;
+                }
             } finally {
                 foreach (string file in new[]{vice, vise, proxy, runner, registered, renamed, paths, artwork, dataRpf})
                     if (File.Exists(file)) File.Delete(file);

@@ -65,8 +65,6 @@ struct NotificationSettings {
         };
         const bool legacy = read(L"ShowInGameNotifications", 0);
         const bool card = GetPrivateProfileIntW(L"Card", L"Enabled", 0, file.c_str()) == 1;
-        wchar_t mode[32]{};
-        GetPrivateProfileStringW(L"Source", L"Mode", L"app", mode, ARRAYSIZE(mode), file.c_str());
         const auto source=AudioSource::load(file.c_str()).mode;
         const bool sourcePopups=GetPrivateProfileIntW(AudioSource::preferences(source),L"Popups",
             read(L"TrackNotifications",legacy)?1:0,file.c_str())==1;
