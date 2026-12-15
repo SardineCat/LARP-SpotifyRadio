@@ -10,6 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Get-NodeRuntime.ps1')
 $Node = Resolve-VerifiedNodeRuntime -InstallerRoot $PSScriptRoot -RequestedNode $Node
+if ($PreserveReleaseBinaries) { throw 'Rebuild all alpha components; preserved release binaries are incompatible.' }
 if ($PreserveReleaseBinaries) {
     if ($VerifyAudio) { throw 'Run audio verification independently when preserving published binaries.' }
     $preserved = (Resolve-Path -LiteralPath $PreserveReleaseBinaries).Path
@@ -50,8 +51,12 @@ foreach ($item in 'setup-transaction.mjs','prepare-wktt-logo.mjs','reencode-chun
     Copy-Item -LiteralPath (Join-Path $sourceRoot "tools/$item") -Destination "$payload/engine/tools"
 }
 $assets = Join-Path $sourceRoot 'assets'
+& (Join-Path $sourceRoot 'tools/Make-AppleMusicArtwork.ps1') -AssetDirectory $assets
+if ((Get-Item -LiteralPath (Join-Path $assets 'AppleMusicRadio.rgb')).Length -ne 196608) {
+    throw 'Apple Music artwork RGB tile has the wrong size.'
+}
 $null = New-Item -ItemType Directory -Path "$payload/engine/assets"
-foreach ($file in 'SpotifyRadio.rgb','YTMusicRadio.rgb','LocalMusicRadio.rgb') {
+foreach ($file in 'SpotifyRadio.rgb','YTMusicRadio.rgb','LocalMusicRadio.rgb','AppleMusicRadio.rgb') {
     Copy-Item -LiteralPath (Join-Path $assets $file) -Destination "$payload/engine/assets"
 }
 $null = New-Item -ItemType Directory -Path "$payload/engine/mods"

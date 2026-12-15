@@ -1,4 +1,4 @@
-# Spotify Radio v2.0.1-beta.1
+# Spotify Radio v2.1.0-alpha.1
 
 > Development candidate on SardineCat's fork. [Beta changes and test requirements](docs/Release-v2.0.1-beta.1.md). The stable release links below refer to upstream v2.0.1; this branch is not a published release.
 
@@ -33,6 +33,12 @@ Use Windows x64, the supported game's resources, and a runner with ViceHook or V
 Extract the beta branch ZIP and double-click **`Build Installer.cmd`** in the root folder. Visual Studio with the C++ x64 tools and Windows SDK is required for building from source. The builder uses the bundled/cached official Node.js runtime, reuses a verified existing download when possible, or downloads the exact pinned runtime automatically. The first uncached build requires Internet access. No manual Node installation or terminal commands are needed.
 
 After the build and self-tests succeed, distribute only **`installer/dist/SpotifyRadioSetup.exe`**. It embeds the verified Node.js runtime, notices and installation engine, including automatic Sony touchpad launcher configuration. End users do not need the source builder, Node.js, Git or Visual Studio.
+
+## 2.1.0 alpha: shared source options and Apple Music
+
+The Windows Apple Music Store app is an experimental fourth source. Select it in setup, play audio locally, assign it to a separate physically inaudible Windows output and confirm/test the route. No browser capture, credentials, or protected-audio bypass. Windows session identification and playback need real hardware validation.
+
+Volume Booster (0–200%), track popups and first-tune autoplay are available for Spotify, YTMDesktop, Apple Music and local files. Each source retains its own settings; legacy gain and YTMDesktop preferences remain readable. Apple Music uses the original neon sunset artwork template, generated into 512×512 PNG and 256×256 RGB during the installer build. Shared game artwork ownership rules remain unchanged.
 
 ## Install, update or remove
 

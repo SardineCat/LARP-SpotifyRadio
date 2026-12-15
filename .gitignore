@@ -19,3 +19,7 @@ game-dir.txt
 # Private verified build runtime (embedded in the distributed installer EXE).
 /installer/third-party/runtime/
 /installer/third-party/node.exe
+
+# Generated Apple Music artwork (built from the tracked YT Music tile)
+/assets/AppleMusicRadio.png
+/assets/AppleMusicRadio.rgb
