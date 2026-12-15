@@ -710,12 +710,12 @@ void trial() {
             }
             if (notifications.multimedia && listening && InterlockedExchange(&bridge->mediaNotice, 0))
                 showNotification("Spotify Radio: media session unavailable.");
-            if (notifications.track && listening && active) showNowPlaying(*bridge, displayedSequence);
+            if (notifications.track && listening && active) showNowPlaying(*bridge, displayedSequence, metadata_preview::stationName());
             if (!listening) displayedSequence = 0;
         }
         if (selected && !wasSelected) {
             logLine("[RadioTrial] Confirmed selection: spotify_radio.");
-            if (notifications.station) showNotification("Spotify Radio");
+            if (notifications.station) showNotification(metadata_preview::stationName());
         } else if (!selected && wasSelected) {
             logLine("[RadioTrial] Left spotify_radio.");
         }

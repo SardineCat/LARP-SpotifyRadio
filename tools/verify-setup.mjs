@@ -645,7 +645,11 @@ else {
             const {sourceMode, musicFolder} = JSON.parse(report.stdout);
             assert.equal(sourceMode, 'app');
             assert.equal(musicFolder, fs.realpathSync(musicDir));
-            await assert.rejects(configureYtmOptions(layout, '1,1,80', () => {}), /Select YTMDesktop/);
+            await withLock(layout.root, () => configureYtmOptions(layout, '1,1,80', () => {}));
+            const spotifyStatus=JSON.parse(spawnSync(process.execPath,
+                ['Install.mjs','status',layout.root],{encoding:'utf8'}).stdout);
+            assert.equal(spotifyStatus.ytmMasterVolume,80);
+            assert.equal(spotifyStatus.ytmAutoplay,true);
             await withLock(layout.root, () => selectSource(layout, 'ytmdesktop', undefined, () => {}));
             await withLock(layout.root, () => configureYtmPreferences(layout, true, true, () => {}));
             const ytmIni = fs.readFileSync(ini, 'utf16le');

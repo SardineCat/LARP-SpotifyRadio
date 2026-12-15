@@ -23,6 +23,7 @@ void setStationSource(AudioSource::Mode mode) {
     const char* name = spotifyLabel;
     if (mode == AudioSource::Mode::YTMusicDesktop) name = ytmLabel;
     else if (mode == AudioSource::Mode::Folder) name = localLabel;
+    else if (mode == AudioSource::Mode::AppleMusic) name = AudioSource::stationLabel(mode);
     brandedLabel.store(name, std::memory_order_relaxed);
 }
 

@@ -24,7 +24,7 @@ const stationArtwork = {
     previous: '913340f6b74602446485e6237b02117a074008d1586bc837184d1ed1bfdfc779',
     current: '979f75acce4dc7c46065b3e819d44b44b6041496deb885fdf8ec368a8fe5d512',
 };
-const artworkFiles = Object.freeze({app: 'SpotifyRadio.rgb', ytmdesktop: 'YTMusicRadio.rgb', folder: 'LocalMusicRadio.rgb'});
+const artworkFiles = Object.freeze({app: 'SpotifyRadio.rgb', ytmdesktop: 'YTMusicRadio.rgb', folder: 'LocalMusicRadio.rgb', applemusic: 'AppleMusicRadio.rgb'});
 const artworkMode = mode => Object.hasOwn(artworkFiles, mode) ? mode : 'app';
 const artworkDeferred = 'The source was saved. The shared game artwork was kept because other runners may use it.';
 const artworkChanged = 'Updated the station artwork and preserved the original backup.';
@@ -684,7 +684,7 @@ export async function configureSource(layout, mode, folder, beforeCommit = () =>
 } = {}) {
     assert(!layout.pending, 'Recover the previous setup operation first.');
     assert(layout.manifest, 'Install Spotify Radio first.');
-    assert(mode === 'app' || mode === 'folder' || mode === 'ytmdesktop', 'Choose Spotify, local music or YTMDesktop.');
+    assert(Object.hasOwn(artworkFiles, mode), 'Choose Spotify, local music, YTMDesktop or Apple Music.');
     assert(folder == null || mode === 'folder', 'A music folder can only be selected in local music mode.');
     verifyLayout(layout);
     const ini = path.join(layout.mods, config);
@@ -771,22 +771,45 @@ export async function configureMusicFolder(layout, folder, beforeCommit, options
     return configureSource(layout, 'folder', folder, beforeCommit, options);
 }
 
+// Keep the legacy exported command name for compatibility with scripts.
+function sourcePreferences(mode) {
+    return ({app:'Spotify',folder:'LocalMusic',ytmdesktop:'YTMDesktop',applemusic:'AppleMusic',external:'External'})[mode] ?? null;
+}
+function sectionStart(lines,name) {
+    return lines.findIndex(line=>line.trim().toLowerCase()==='['+name.toLowerCase()+']');
+}
+function sectionValues(lines,name) {
+    const start=sectionStart(lines,name);
+    if(start<0)return [];
+    let end=start+1;
+    while(end<lines.length&&!/^\s*\[/.test(lines[end]))++end;
+    return lines.slice(start+1,end);
+}
+function numericPreference(values,key,fallback,min,max) {
+    const raw=values.find(line=>new RegExp('^\\s*'+key+'\\s*=','i').test(line))
+        ?.replace(/^[^=]*=/,'').split(';',1)[0].trim().replace(/^(['"])(.*)\1$/,'$2');
+    if(!raw||! /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(raw))return fallback;
+    const number=Number(raw);
+    return Number.isFinite(number)?Math.min(max,Math.max(min,number)):fallback;
+}
+
 export async function configureYtmPreferences(layout, autoplay, popups, beforeCommit = () => requireStopped(layout.root), masterVolume = null) {
     assert(!layout.pending, 'Recover the previous setup operation first.');
     assert(layout.manifest, 'Install Spotify Radio first.');
     verifyLayout(layout);
     const ini = path.join(layout.mods, config);
     const settings = readSourceSettings(ini);
-    assert(settings.mode === 'ytmdesktop', 'Select YTMDesktop before changing its preferences.');
+    const preferenceSection=sourcePreferences(settings.mode);
+    assert(preferenceSection, 'Select a supported radio source before changing preferences.');
     const {original, lines, eol} = settings;
     const values = {AutoPlayOnTune: autoplay ? '1' : '0', Popups: popups ? '1' : '0'};
     if (masterVolume != null) {
-        assert(Number.isInteger(masterVolume) && masterVolume >= 0 && masterVolume <= 200, 'YTMDesktop master volume must be between 0 and 200 percent.');
+        assert(Number.isInteger(masterVolume) && masterVolume >= 0 && masterVolume <= 200, 'Volume Booster must be between 0 and 200 percent.');
         values.MasterVolume = String(masterVolume);
     }
-    const start = lines.findIndex(line => /^\s*\[YTMDesktop\]\s*$/i.test(line));
+    const start = sectionStart(lines,preferenceSection);
     if (start < 0) {
-        lines.push('', '[YTMDesktop]', ...Object.entries(values).map(([key, value]) => `${key}=${value}`));
+        lines.push('', '['+preferenceSection+']', ...Object.entries(values).map(([key, value]) => `${key}=${value}`));
     } else {
         let end = start + 1;
         while (end < lines.length && !/^\s*\[/.test(lines[end])) ++end;
@@ -803,7 +826,7 @@ export async function configureYtmPreferences(layout, autoplay, popups, beforeCo
     transaction.move(stage, ini, hashText(updated));
     await transaction.execute(() => fs.writeFileSync(stage, updated, {flag: 'wx'}), () => {
         beforeCommit();
-        assert(fs.readFileSync(ini).equals(original), 'SpotifyRadio.ini changed while saving YTMDesktop preferences.');
+        assert(fs.readFileSync(ini).equals(original), 'SpotifyRadio.ini changed while saving source preferences.');
     });
 }
 
@@ -835,18 +858,15 @@ async function main() {
                 const settings = readSourceSettings(ini);
                 sourceMode = settings.mode;
                 musicFolder = existingMusicFolder(settings.folder);
-                const section = settings.lines.findIndex(line => /^\s*\[YTMDesktop\]\s*$/i.test(line));
-                const end = section < 0 ? section : settings.lines.findIndex((line, i) => i > section && /^\s*\[/.test(line));
-                const values = section < 0 ? [] : settings.lines.slice(section + 1, end < 0 ? undefined : end);
-                const enabled = key => values.some(line => new RegExp(`^\\s*${key}\\s*=\\s*1\\s*(?:;.*)?$`, 'i').test(line));
-                ytmAutoplay = enabled('AutoPlayOnTune');
-                ytmPopups = enabled('Popups');
-                const master = values.find(line => /^\s*MasterVolume\s*=/i.test(line))
-                    ?.replace(/^[^=]*=/, '').split(';', 1)[0].trim().replace(/^(['"])(.*)\1$/, '$2');
-                if (master && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(master)) {
-                    const parsedMaster = Number(master);
-                    if (Number.isFinite(parsedMaster)) ytmMasterVolume = Math.round(Math.min(200, Math.max(0, parsedMaster)));
-                }
+                const values=sectionValues(settings.lines,sourcePreferences(sourceMode)??'Spotify');
+                const ui=sectionValues(settings.lines,'UI');
+                const legacyPopups=numericPreference(ui,'TrackNotifications',
+                    numericPreference(ui,'ShowInGameNotifications',0,0,1),0,1);
+                ytmAutoplay=numericPreference(values,'AutoPlayOnTune',sourceMode==='folder'?1:0,0,1)===1;
+                ytmPopups=numericPreference(values,'Popups',legacyPopups,0,1)===1;
+                const legacyVolume=sourceMode==='ytmdesktop'?100:
+                    100*numericPreference(sectionValues(settings.lines,'Spatial'),'RadioVolume',1,0,1);
+                ytmMasterVolume=Math.round(numericPreference(values,'MasterVolume',legacyVolume,0,200));
             } catch { sourceMode = null; }
         }
         let artworkOwnershipIncomplete = false;
@@ -894,7 +914,7 @@ async function main() {
         const sourceChange = action === 'folder' || action === 'source';
         if (action === 'ytm-options') {
             await configureYtmOptions(current, gameArg);
-            console.log('YTMDesktop preferences saved.');
+            console.log('Radio source preferences saved.');
             return;
         }
         const target = current.pending || current.manifest?.game ||
@@ -954,7 +974,8 @@ async function main() {
                     ? await configureMusicFolder(layout, gameArg, undefined, options)
                     : await configureSource(layout, gameArg, undefined, undefined, options);
                 if (selected) console.log(selected);
-                else console.log(gameArg === 'ytmdesktop' ? 'YTMDesktop selected.' : 'Spotify desktop selected.');
+                else console.log(gameArg === 'ytmdesktop' ? 'YTMDesktop selected.' :
+                    gameArg === 'applemusic' ? 'Apple Music selected.' : 'Spotify desktop selected.');
                 for (const message of artwork) console.log(message);
                 return;
             }

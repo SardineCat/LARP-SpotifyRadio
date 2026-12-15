@@ -19,7 +19,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyProduct("Spotify Radio Installer")]
 [assembly: AssemblyTitle("Spotify Radio Installer")]
-[assembly: AssemblyVersion("2.0.1.0")]
+[assembly: AssemblyVersion("2.1.0.0")]
 [assembly: AssemblyInformationalVersion(Brand.Version)]
 
 sealed class Engine : IDisposable
@@ -27,7 +27,7 @@ sealed class Engine : IDisposable
     static readonly string[] Payload = {
         "node.exe", "NODE-LICENSE.txt", "VISE-LICENSE.txt", "engine/Install.mjs", "engine/LICENSE", "engine/README.txt",
         "engine/audio-check.exe", "engine/audio-setup.mjs",
-        "engine/assets/SpotifyRadio.rgb", "engine/assets/YTMusicRadio.rgb", "engine/assets/LocalMusicRadio.rgb",
+        "engine/assets/SpotifyRadio.rgb", "engine/assets/YTMusicRadio.rgb", "engine/assets/LocalMusicRadio.rgb", "engine/assets/AppleMusicRadio.rgb",
         "engine/mods/SpotifyRadio.ini",
         "engine/mods/SpotifyRadioMetadata.exe", "engine/mods/SpotifySpatialAudio.exe",
         "engine/mods/zSpotifyRadioTrial.dll", "engine/mods/SpotifyRadioVise.asi", "engine/tools/setup-transaction.mjs", "engine/tools/prepare-wktt-logo.mjs", "engine/tools/reencode-chunk.mjs", "engine/tools/launcher-touchpad.mjs"
@@ -569,8 +569,8 @@ sealed class Setup : Form
         verify.Text = T("Test again", "Repetir prueba");
         diagnose.Text = T("Diagnostics", "Diagnosticar");
         ytmAutoplay.Text = T("Play on first tune-in", "Reproducir al sintonizar por primera vez");
-        ytmPopups.Text = T("YTMDesktop popups", "Avisos de YTMDesktop");
-        ytmVolumeTitle.Text = T("YTMDesktop volume", "Volumen de YTMDesktop");
+        ytmPopups.Text = T("Track popups", "Avisos de canción");
+        ytmVolumeTitle.Text = T("Volume Booster", "Amplificador de volumen");
         UpdateYtmVolumeLabel();
         legal.Text = T("Licenses", "Licencias");
         status.Text = layout == null
@@ -665,10 +665,10 @@ sealed class Setup : Form
             ready && layout.installed && selected != null && selected != layout.loader
                 ? T("Change loader", "Cambiar cargador") : T("Update", "Actualizar");
         uninstall.Enabled = source.Enabled = musicFolder.Enabled = ready && layout.installed && !layout.pending;
-        ytmAutoplay.Enabled = ytmPopups.Enabled = ytmVolume.Enabled = ready && layout.installed && !layout.pending && Same(layout.sourceMode, "ytmdesktop");
+        ytmAutoplay.Enabled = ytmPopups.Enabled = ytmVolume.Enabled = ready && layout.installed && !layout.pending && (Same(layout.sourceMode,"app") || Same(layout.sourceMode,"folder") || Same(layout.sourceMode,"ytmdesktop") || Same(layout.sourceMode,"applemusic") || Same(layout.sourceMode,"external"));
         string mode = layout == null ? "app" : layout.sourceMode;
-        confirm.Enabled = verify.Enabled = uninstall.Enabled && (Same(mode, "app") || Same(mode, "ytmdesktop"));
-        setupAudio.Enabled = ready && (Same(mode, "app") || Same(mode, "ytmdesktop"));
+        confirm.Enabled = verify.Enabled = uninstall.Enabled && (Same(mode, "app") || Same(mode, "ytmdesktop") || Same(mode,"applemusic"));
+        setupAudio.Enabled = ready && (Same(mode, "app") || Same(mode, "ytmdesktop") || Same(mode,"applemusic"));
         diagnose.Enabled = ready;
         UpdateSource();
         foreach (var button in new[]{install, update}) {
@@ -705,6 +705,10 @@ sealed class Setup : Form
 
     static bool Same(string left, string right) { return String.Equals(left, right, StringComparison.OrdinalIgnoreCase); }
 
+    static string SourceName(string mode) {
+        return Same(mode,"applemusic")?"Apple Music":Same(mode,"ytmdesktop")?"YTMDesktop":Same(mode,"folder")?"Local music":"Spotify";
+    }
+
     void UpdateSource()
     {
         string mode = layout == null ? "app" : layout.sourceMode;
@@ -712,13 +716,13 @@ sealed class Setup : Form
         bool external = Same(mode, "external");
         source.BeginUpdate();
         try {
-            if (source.Items.Count != (external ? 4 : 3) || !Same(source.Items[1] as string, local)) {
+            if (source.Items.Count != (external ? 5 : 4) || !Same(source.Items[1] as string, local)) {
                 source.Items.Clear();
-                source.Items.AddRange(new object[]{"Spotify", local, "YTMDesktop"});
+                source.Items.AddRange(new object[]{"Spotify", local, "YTMDesktop", "Apple Music"});
                 if (external) source.Items.Add(T("External app", "Aplicación externa"));
             }
             source.SelectedIndex = Same(mode, "app") ? 0 : Same(mode, "folder") ? 1 :
-                Same(mode, "ytmdesktop") ? 2 : external ? 3 : -1;
+                Same(mode, "ytmdesktop") ? 2 : Same(mode,"applemusic") ? 3 : external ? 4 : -1;
         changingYtmOptions = true;
         ytmAutoplay.Checked = layout != null && layout.ytmAutoplay;
         ytmPopups.Checked = layout != null && layout.ytmPopups;
@@ -732,6 +736,9 @@ sealed class Setup : Form
         else if (Same(mode, "ytmdesktop"))
             audioGuide.Text = T("YTMDesktop is selected. Keep it playing on an alternate output that is not your Windows default and cannot be heard. Do not mute the app. Confirm and test this source before opening the runner. Browser tabs are not supported.",
                 "YTMDesktop está seleccionado. Déjalo reproduciendo en una salida alternativa que no sea la predeterminada de Windows y que no se escuche. No silencies la aplicación. Confirma y prueba esta fuente antes de abrir el runner. No se admiten pestañas del navegador.");
+        else if (Same(mode,"applemusic"))
+            audioGuide.Text = T("Apple Music (experimental): open the Windows Store app, play a song, assign it to a separate physically silent output, then Confirm and test. Keep the app unmuted. Protected audio may be unavailable.",
+                "Apple Music (experimental): abre la aplicación de Windows, reproduce una canción, asígnala a una salida separada inaudible y confirma la prueba. No silencies la aplicación. El audio protegido puede no estar disponible.");
         else if (external)
             audioGuide.Text = T("An external app is selected in SpotifyRadio.ini. Close the runner before changing the source.",
                 "Hay una aplicación externa seleccionada en SpotifyRadio.ini. Cierra el runner antes de cambiar de fuente.");
@@ -764,24 +771,24 @@ sealed class Setup : Form
     {
         if (busy || layout == null || !layout.installed || layout.pending) return;
         int selection = source.SelectedIndex;
-        if (selection < 0 || selection > 2) return;
+        if (selection < 0 || selection > 3) return;
         bool local = selection == 1;
-        string mode = local ? "folder" : selection == 2 ? "ytmdesktop" : "app";
+        string mode = local ? "folder" : selection == 2 ? "ytmdesktop" : selection == 3 ? "applemusic" : "app";
         if (local && String.IsNullOrEmpty(layout.musicFolder)) await ChooseMusicFolder();
         else if (!Same(layout.sourceMode, mode) || !Same(layout.artworkMode, mode)) await SaveSource("source", mode, local);
     }
 
     async Task SaveYtmOptions(bool changeVolume)
     {
-        if (busy || layout == null || !layout.installed || !Same(layout.sourceMode, "ytmdesktop")) return;
+        if (busy || changingYtmOptions || layout == null || !layout.installed || layout.pending || !ytmVolume.Enabled) return;
         if (changeVolume && ytmVolume.Value == layout.ytmMasterVolume) return;
         string value = (ytmAutoplay.Checked ? "1" : "0") + "," + (ytmPopups.Checked ? "1" : "0");
         if (changeVolume) value += "," + ytmVolume.Value.ToString(CultureInfo.InvariantCulture);
-        Begin(T("Saving YTMDesktop preferences…", "Guardando las preferencias de YTMDesktop…"));
+        Begin(T("Saving radio source preferences…", "Guardando las preferencias de la fuente…"));
         try {
             await Task.Run(() => engine.Run("ytm-options", layout.root, value, null));
             await LoadLayout(false);
-            status.Text = T("YTMDesktop preferences saved.", "Se guardaron las preferencias de YTMDesktop.");
+            status.Text = T("Radio source preferences saved.", "Se guardaron las preferencias de la fuente.");
         } catch (Exception error) { ShowError(error); }
         finally { End(); }
     }
@@ -831,7 +838,9 @@ sealed class Setup : Form
                 ? T("Local music selected. You can open the runner.", "Música local seleccionada. Ya puedes abrir el runner.")
                 : Same(value, "ytmdesktop")
                     ? T("YTMDesktop selected. Confirm and test its alternate output before opening the runner.", "YTMDesktop seleccionado. Confirma y prueba su salida alternativa antes de abrir el runner.")
-                    : T("Spotify selected. You can check the output with Confirm and test.", "Spotify seleccionado. Puedes comprobar la salida con Confirmar y probar.");
+                    : Same(value,"applemusic")
+                        ? T("Apple Music selected. Confirm and test its alternate output.", "Apple Music seleccionado. Confirma y prueba su salida alternativa.")
+                        : T("Spotify selected. You can check the output with Confirm and test.", "Spotify seleccionado. Puedes comprobar la salida con Confirmar y probar.");
         } catch (Exception error) { ShowError(error); }
         finally { End(); }
     }
@@ -1115,11 +1124,8 @@ sealed class Setup : Form
               "¿Desinstalar Spotify Radio de este runner? Los recursos originales se restauran solo si es el último propietario verificado y están disponibles los dos respaldos originales."),
             uninstall.Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
         if (action == "audio" && MessageBox.Show(this,
-            Same(layout.sourceMode, "ytmdesktop")
-                ? T("Confirm only if YTMDesktop is playing on a separate output that you cannot physically hear. Keep the app unmuted.",
-                    "Confirma solo si YTMDesktop reproduce en una salida separada que no se escucha físicamente. Mantén la aplicación sin silenciar.")
-                : T("Confirm only if Spotify is playing on a separate output that you cannot physically hear.",
-                    "Confirma solo si Spotify está reproduciendo en una salida separada que no se escucha físicamente."),
+            T("Confirm only if "+SourceName(layout.sourceMode)+" is playing on a separate output that you cannot physically hear. Keep the app unmuted.",
+                "Confirma solo si "+SourceName(layout.sourceMode)+" reproduce en una salida separada que no se escucha físicamente. Mantén la aplicación sin silenciar."),
             confirm.Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
         bool changesLoader = action == "install" || action == "update";
         if (changesLoader && SelectedLoader() == null) { UpdateButtons(); return; }
@@ -1174,9 +1180,8 @@ sealed class Setup : Form
                 default:
                     RememberPreview(result);
                     bool heard = MessageBox.Show(this,
-                        Same(layout.sourceMode, "ytmdesktop")
-                            ? T("Did you hear YTMDesktop through your usual speakers or headphones?", "¿Oíste YTMDesktop por tus altavoces o auriculares habituales?")
-                            : T("Did you hear your Spotify song through your usual speakers or headphones?", "¿Oíste tu canción de Spotify por tus altavoces o auriculares habituales?"),
+                        T("Did you hear "+SourceName(layout.sourceMode)+" through your usual speakers or headphones?",
+                            "¿Oíste "+SourceName(layout.sourceMode)+" por tus altavoces o auriculares habituales?"),
                         verify.Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
                     if (lastPreview != null) lastPreview["heard"] = heard;
                     status.ForeColor = heard ? Brand.Turquoise : Warning;
@@ -1210,7 +1215,7 @@ sealed class Setup : Form
 
     string AudioAdvice(int code)
     {
-        string app = Same(layout == null ? "app" : layout.sourceMode, "ytmdesktop") ? "YTMDesktop" : "Spotify";
+        string app = SourceName(layout == null ? "app" : layout.sourceMode);
         switch (code) {
             case 0: return T(app + " is using the confirmed output. Run the playback test.", app + " usa la salida confirmada. Ejecuta la prueba de reproducción.");
             case 20: return T("Connect your usual speakers or headphones and select them in Windows Sound settings.", "Conecta tus altavoces o auriculares y selecciónalos como salida en Windows.");
@@ -1241,7 +1246,7 @@ sealed class Setup : Form
         Begin(T("Detecting Spotify and Windows outputs…", "Detectando Spotify y las salidas de Windows…"));
         try {
             string result = await Task.Run(() => engine.Run("scan-audio", selected, null, null));
-            string sourceName = Same(layout.sourceMode, "ytmdesktop") ? "YTMDesktop" : "Spotify";
+            string sourceName = SourceName(layout.sourceMode);
             var summary = new List<string>();
             foreach (var line in result.Split(new[]{'\n'}, StringSplitOptions.RemoveEmptyEntries)) {
                 string[] device = line.TrimEnd('\r').Split(new[]{'\t'}, 4);

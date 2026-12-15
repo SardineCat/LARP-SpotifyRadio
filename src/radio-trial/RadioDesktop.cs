@@ -65,6 +65,19 @@ internal static class RadioDesktop {
         return value.ToString();
     }
 
+    static string SourcePreferences(string mode) {
+        if (String.Equals(mode,"ytmdesktop",StringComparison.OrdinalIgnoreCase)) return "YTMDesktop";
+        if (String.Equals(mode,"applemusic",StringComparison.OrdinalIgnoreCase)) return "AppleMusic";
+        if (String.Equals(mode,"folder",StringComparison.OrdinalIgnoreCase)) return "LocalMusic";
+        if (String.Equals(mode,"external",StringComparison.OrdinalIgnoreCase)) return "External";
+        return "Spotify";
+    }
+
+    static bool AppleMusicMetadataSource(string app) {
+        return !String.IsNullOrEmpty(app) &&
+            app.StartsWith("AppleInc.AppleMusicWin_nzyj5cx40ttqa!",StringComparison.OrdinalIgnoreCase);
+    }
+
     static Func<GlobalSystemMediaTransportControlsSession,bool> SessionFilter(string folder) {
         var mode = Option(folder, "Source", "Mode", "app");
         if (String.Equals(mode, "app", StringComparison.OrdinalIgnoreCase) ||
@@ -72,6 +85,8 @@ internal static class RadioDesktop {
             return session => SpotifyMetadataSource(session.SourceAppUserModelId);
         if (String.Equals(mode, "ytmdesktop", StringComparison.OrdinalIgnoreCase))
             return session => YTMusicMetadataSource(session.SourceAppUserModelId);
+        if (String.Equals(mode,"applemusic",StringComparison.OrdinalIgnoreCase))
+            return session => AppleMusicMetadataSource(session.SourceAppUserModelId);
         if (!String.Equals(mode, "external", StringComparison.OrdinalIgnoreCase)) return session => false;
         var image = Option(folder, "Source", "ExecutablePath", "");
         var selected = Option(folder, "Source", "SessionId", "");
@@ -206,7 +221,7 @@ internal static class RadioDesktop {
                             Note(ChangePlayback(session,true,true) ? "Headphones equipped: play accepted." : "Headphones equipped: play not confirmed.");
                         }
                     } else if (initialTune && !entered) {
-                        // The existing YTMDesktop opt-in applies only to the first tune-in.
+                        // Each source's opt-in applies only to its first tune-in.
                         if (autoPlayOnTune && (state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused ||
                                                state==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped))
                             Note(ChangePlayback(session,true,true) ? "Tune-in: play accepted." : "Tune-in: play not confirmed.");
@@ -601,6 +616,9 @@ internal static class RadioDesktop {
             ytmTitle != "Track name" || ytmArtist != "Performer" ||
             !TryParseYTWindowTitle("Track name - Performer | YTMDesktop - Miniplayer", out ytmTitle, out ytmArtist) ||
             TryParseYTWindowTitle("YouTube Music - Google Chrome", out ytmTitle, out ytmArtist)) return 17;
+        if (!AppleMusicMetadataSource("AppleInc.AppleMusicWin_nzyj5cx40ttqa!App") ||
+            AppleMusicMetadataSource("Chrome") || AppleMusicMetadataSource("AppleMusic.exe") ||
+            SourcePreferences("applemusic")!="AppleMusic" || SourcePreferences("folder")!="LocalMusic") return 26;
         if (ShouldResumePause(true,false,DeviceListening,false) ||
             ShouldResumePause(true,false,DeviceStopped,true) ||
             ShouldResumePause(true,true,DeviceListening,true) ||
@@ -706,12 +724,12 @@ internal static class RadioDesktop {
                             var metadata=new Thread(()=>TrackWatcher(name,stop,filter,card.Enabled,
                                 String.Equals(selectedSource,"external",StringComparison.OrdinalIgnoreCase) ?
                                 Path.GetFileNameWithoutExtension(Option(folder,"Source","ExecutablePath","")) :
-                                String.Equals(selectedSource,"ytmdesktop",StringComparison.OrdinalIgnoreCase) ? "YTMDesktop" : "Spotify",
+                                String.Equals(selectedSource,"ytmdesktop",StringComparison.OrdinalIgnoreCase) ? "YTMDesktop" :
+                                 String.Equals(selectedSource,"applemusic",StringComparison.OrdinalIgnoreCase) ? "Apple Music" : "Spotify",
                                 Option(folder,"UI","MediaNotices","0")=="1"));
                             metadata.IsBackground=true;
                             metadata.Start();
-                            bool autoPlayOnTune = String.Equals(Option(folder,"Source","Mode","app"),"ytmdesktop",StringComparison.OrdinalIgnoreCase) &&
-                                Option(folder,"YTMDesktop","AutoPlayOnTune","0")=="1";
+                            bool autoPlayOnTune = Option(folder,SourcePreferences(selectedSource),"AutoPlayOnTune","0")=="1";
                             var pause=new Thread(()=>WatchGamePause(view,stop,transportReady,filter,autoPlayOnTune));
                             pause.IsBackground=true;
                             pause.Start();

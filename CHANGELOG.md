@@ -1,3 +1,9 @@
+# 2.1.0-alpha.1 (development)
+
+- Experimental dedicated Apple Music source and separate verified output settings.
+- Volume Booster (0–200%), first-tune autoplay and track popups generalized across sources; preserve legacy preferences and per-source gains.
+- Native station and track labels, diagnostics and installer source controls updated. Windows verification is pending.
+
 # 2.0.1-beta.1 (development)
 
 - Pre-review cleanup: table-based Bluetooth CRC, consolidated live registry header read, bounded headphone session discovery with confirmed gameplay gating, and CRC corruption regression tests.

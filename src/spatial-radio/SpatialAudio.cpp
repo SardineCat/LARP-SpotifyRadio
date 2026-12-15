@@ -181,7 +181,7 @@ DWORD desktopSession(IMMDevice* endpoint, HRESULT& failure, const AudioSource& s
         if (!found) continue;
         if (source.matches(path)) {
             if (result && result != pid)
-                result = source.mode == AudioSource::Mode::Spotify || source.mode == AudioSource::Mode::YTMusicDesktop
+                result = source.mode == AudioSource::Mode::Spotify || source.mode == AudioSource::Mode::YTMusicDesktop || source.mode == AudioSource::Mode::AppleMusic
                     ? sharedProcessTree(result, pid) : 0;
             else result = pid;
             if (!result) return 0xffffffff;
@@ -802,7 +802,10 @@ int runFolderMode(DWORD pid, const RadioLifetime& game, SpatialBridge* spatial, 
     };
     applyIni();
     player.start();
-    player.command(folder_radio::kPlay);
+    // Existing local installations default to play on first tune; an opt-out
+    // starts paused. Headphone equip is an independent explicit play action.
+    const bool autoPlayOnTune=GetPrivateProfileIntW(L"LocalMusic",L"AutoPlayOnTune",1,ini.c_str())==1;
+    bool seenReceiver=false;
 
     AudioDiagnostics diagnostics;
     std::thread audio([&] { renderFolder(game, *spatial, player, initialSettings, radioVolume, diagnostics); });
@@ -853,11 +856,14 @@ int runFolderMode(DWORD pid, const RadioLifetime& game, SpatialBridge* spatial, 
                 const auto mode = spotify_radio::deviceTransportMode(static_cast<uint32_t>(device));
                 const auto tick = static_cast<ULONGLONG>(InterlockedCompareExchange64(&wheel->tick, 0, 0));
                 if (tick && (now <= tick || now - tick <= 1000) && !(cmd & (folder_radio::kPlay | folder_radio::kPause))) {
+                    const bool firstTune=spotify_radio::deviceListening(mode) && !seenReceiver;
+                    if (spotify_radio::deviceListening(mode)) seenReceiver=true;
                     if (mode == spotify_radio::DeviceTransport::Stopped && (player.playing() || pausedByGame)) {
                         player.command(folder_radio::kPause);
                         pausedByReceiver = true;
                         pausedByGame = false;
-                    } else if (mode == spotify_radio::DeviceTransport::HeadgearListening || (spotify_radio::deviceListening(mode) && pausedByReceiver)) {
+                    } else if (mode == spotify_radio::DeviceTransport::HeadgearListening ||
+                               (firstTune && autoPlayOnTune) || (spotify_radio::deviceListening(mode) && pausedByReceiver)) {
                         player.command(folder_radio::kPlay);
                         pausedByReceiver = false;
                     }
