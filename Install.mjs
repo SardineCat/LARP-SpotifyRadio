@@ -251,7 +251,8 @@ export function recoveryPolicy(layout, game, resourceList = resources) {
     managed.push(...layout.options.allowed.flatMap(folder =>
         [legacyPlugin, plugin, visePlugin, config, ...helpers, ...logs].map(name => path.join(folder, name))));
     const launcher = launcherPaths(layout.root);
-    managed.push(launcher.file, launcher.backup);
+    const userLauncher=launcherPaths(layout.root,true);
+    managed.push(launcher.file, launcher.backup,userLauncher.file,userLauncher.backup);
     const originals = game ? gameFiles(game, resourceList) : [];
     if (game) managed.push(ownerFile(game), ...originals.map(item => item.file));
     return {managed, inis, originals};

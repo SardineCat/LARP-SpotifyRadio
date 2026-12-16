@@ -38,7 +38,8 @@ for (const invalid of [
 
 const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'sr-touch-')));
 const {file,backup}=launcherPaths(root);
-const policy={managed:[file,backup],inis:[],originals:[]};
+const user=launcherPaths(root,true);
+const policy={managed:[file,backup,user.file,user.backup],inis:[],originals:[]};
 const source=Buffer.from("# original\r\nStart-Process game.exe\r\n");
 const desired=Buffer.from("# original\r\n"+assignment+"\r\nStart-Process game.exe\r\n");
 async function apply(action,receipt,interrupt=false) {
@@ -83,5 +84,28 @@ try {
     assert.deepEqual(fs.readFileSync(backup),source);
     assert.match((await apply('install')).message,/unregistered backup/);
     assert.deepEqual(fs.readFileSync(file),userEdit);
+
+    // A modern runner keeps its own launcher unchanged. Prior edited legacy
+    // backups are retained; the user override is independently owned.
+    const modern=Buffer.from("$userScript = Join-Path $root 'user.ps1'\r\nif (Test-Path $userScript) { . $userScript }\r\nStart-Process game.exe\r\n");
+    fs.writeFileSync(file,modern);
+    const migrated=await apply('update',second.receipt,true);
+    assert.equal(migrated.receipt.version,2);
+    assert.deepEqual(migrated.receipt.legacy,second.receipt);
+    assert.match(fs.readFileSync(user.file,'utf8'),/LARP_DS_TOUCHPAD = 'map'/);
+    assert.deepEqual(fs.readFileSync(file),modern);
+    assert.equal((await apply('update',migrated.receipt)).receipt.user.patched,migrated.receipt.user.patched);
+    await apply('uninstall',migrated.receipt,true);
+    assert(!fs.existsSync(user.file));
+    assert.deepEqual(fs.readFileSync(file),modern);
+    assert.deepEqual(fs.readFileSync(backup),source);
+    const originalUser=Buffer.from("# personal settings\r\n$env:LARP_FRAME_RATE = '60'\r\n");
+    fs.writeFileSync(user.file,originalUser);
+    const installedUser=await apply('install');
+    assert.deepEqual(fs.readFileSync(user.backup),originalUser);
+    assert.match(fs.readFileSync(user.file,'utf8'),/LARP_DS_TOUCHPAD = 'map'/);
+    await apply('uninstall',installedUser.receipt);
+    assert.deepEqual(fs.readFileSync(user.file),originalUser);
+    assert(!fs.existsSync(user.backup));
 } finally {fs.rmSync(root,{recursive:true,force:true});}
 console.log('Launcher syntax, encoding, install/update/uninstall, recovery and preservation checks passed.');
