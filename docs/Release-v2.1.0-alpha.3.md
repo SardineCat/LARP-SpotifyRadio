@@ -4,7 +4,7 @@ Based on alpha.2 commit 63ba323e4c894a47444b0df5d25fd8dc60654ba8. No changes to 
 
 ## Preserve native Sony features
 
-LarpCity currently selects its native HID/XInput backend or SDL at startup. SDL does not preserve the native Sony adaptive trigger and lightbar outputs. See https://git.larpcity.xyz/larpcity/larp/src/branch/main/docs/controls-and-input.md and the runner's README. Keep SDL3.dll out of the runner's lookup paths, use the normal Sony HID backend, and enable Steam Input for the Valve controller only. The documented LARP_DUALSENSE=1 option permits native Sony HID while an XInput pad is present; set this in user.ps1 only if needed. Avoid Steam Input remapping Sony controllers. Simultaneous operation and native glyph selection require testing.
+LarpCity currently selects its native HID/XInput backend or SDL at startup. SDL does not preserve the native Sony adaptive trigger and lightbar outputs. See https://git.larpcity.xyz/larpcity/larp/src/branch/main/docs/controls-and-input.md and the runner's README. Keep SDL3.dll out of the runner's lookup paths, use the normal Sony HID backend, and enable Steam Input for the Valve controller only. The documented LARP_DUALSENSE=1 option permits native Sony HID while an XInput pad is present; the radio installer now automatically manages this and LARP_DS_TOUCHPAD=map in user.ps1 when the runner exposes its supported hook. It uses transaction-owned backups and restores original settings on uninstall. Older simple launchers use the verified launcher path; ambiguous scripts are preserved with a warning. No manual PowerShell editing is required for supported launchers. Avoid Steam Input remapping Sony controllers. Simultaneous operation and native glyph selection require testing.
 
 ## Radial menu
 

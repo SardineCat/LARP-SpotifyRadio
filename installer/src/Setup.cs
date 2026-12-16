@@ -1131,9 +1131,9 @@ sealed class Setup : Form
         if (changesLoader && SelectedLoader() == null) { UpdateButtons(); return; }
         if (changesLoader && File.Exists(Path.Combine(layout.root, "bin", "launch.ps1")) &&
             MessageBox.Show(this, T(
-                "Setup checks the runner launcher and configures Sony touchpad map mode in user.ps1 when supported, or in bin/launch.ps1 when safe. This disables the runner's gameplay swipe-to-D-pad emulation globally, while retaining map gestures. Existing map settings are kept; changes are backed up.",
-                "El instalador comprueba el iniciador y configura el modo mapa del panel táctil Sony en user.ps1 cuando es compatible, o en bin/launch.ps1 cuando es seguro. Esto desactiva globalmente la emulación de la cruceta por gestos durante el juego y conserva los gestos del mapa. Se conservan los ajustes existentes y se guardan copias de seguridad."),
-                T("Sony touchpad configuration", "Configuración del panel táctil Sony"),
+                "Setup automatically enables native Sony controller input alongside XInput and sets touchpad map mode in user.ps1 when supported, or in bin/launch.ps1 when safe. This preserves map gestures and disables gameplay swipe-to-D-pad emulation. Original settings are backed up and restored on uninstall when ownership can be verified. SDL3 is not installed or removed.",
+                "El instalador activa automáticamente la entrada nativa Sony junto con XInput y configura el modo mapa del panel táctil en user.ps1 cuando es compatible, o en bin/launch.ps1 cuando es seguro. Conserva los gestos del mapa y desactiva la emulación de la cruceta por gestos durante el juego. Se guardan los ajustes originales y se restauran al desinstalar cuando se puede verificar su propiedad. No se instala ni elimina SDL3."),
+                T("Controller compatibility", "Compatibilidad de mandos"),
                 MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
         string loaderArgument = changesLoader ? RequestedLoader() : null;
         bool migrated = action == "update" && SelectedLoader() != layout.loader;
