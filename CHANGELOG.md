@@ -1,5 +1,7 @@
 # 2.1.0-alpha.2 (development)
 
+- Correct Sony swipe launcher configuration for newer runners supporting persistent user.ps1; retain legacy handling and conservative backup restoration. Add map-mode warnings and privacy-filtered track command diagnostics.
+
 - Add Steam Deck detection and shared Sony/Valve swipe recognition for host-exposed SDL3 touchpads. Left pad by default; optional right or both. Independent Steam Controller and Deck gesture switches.
 - Confirmed vehicle radio activation now requests explicit Play across desktop and local sources, even when the optional first-tune preference is disabled. Preserve manual pause while the same receiver remains active; rearm after verified power-off or station change.
 - Add source-level vehicle activation and touchpad regression fixtures; retain existing peak limits, debounce and native glyph rendering.

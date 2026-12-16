@@ -110,7 +110,7 @@ internal static class RadioDesktop {
         return candidates.Length == 1 ? candidates[0] : null;
     }
 
-    static void Transport(GlobalSystemMediaTransportControlsSession session, int commands) {
+    static bool Transport(GlobalSystemMediaTransportControlsSession session, int commands) {
         var info = session.GetPlaybackInfo();
         Task<bool> pending = null;
         if ((commands & 1) != 0) {
@@ -119,7 +119,7 @@ internal static class RadioDesktop {
             } else if (info.Controls.IsPlayEnabled) pending = session.TryPlayAsync().AsTask();
         } else if ((commands & 2) != 0 && info.Controls.IsNextEnabled) pending = session.TrySkipNextAsync().AsTask();
         else if ((commands & 4) != 0 && info.Controls.IsPreviousEnabled) pending = session.TrySkipPreviousAsync().AsTask();
-        if (pending != null) pending.Wait(750);
+        return pending != null && pending.Wait(750) && pending.Result;
     }
 
     // The pause flag is separate from the spatial audio and radio-selection state.
@@ -181,10 +181,18 @@ internal static class RadioDesktop {
                             if ((command&1)!=0) { owner=null; activationPlayUntil=0; }
                             var chosen=UniqueSession(manager,filter);
                             if (chosen!=null) {
-                                Transport(chosen,command&7);
+                                bool track=(command&6)!=0 && (command&1)==0;
+                                if(track && (view.ReadInt32(28)!=1 || view.ReadInt32(420)!=1)) {
+                                    Note("Track command rejected: receiver or gameplay changed.");
+                                    continue;
+                                }
+                                bool accepted=Transport(chosen,command&7);
+                                if(track)Note(((command&2)!=0?"Next":"Previous")+
+                                    (accepted?" track command accepted.":" track command not confirmed."));
                                 continue;
                             }
-                        }
+                            if((command&6)!=0)Note("Track command rejected: no unique media session.");
+                        } else if((command&6)!=0) Note("Track command rejected: receiver or sample stale.");
                     }
                     // A confirmed power-on/equip gets one explicit play attempt.
                     // Missing sessions or controls may become available within the window.

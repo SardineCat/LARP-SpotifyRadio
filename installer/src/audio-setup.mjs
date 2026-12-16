@@ -57,6 +57,19 @@ export function diagnosticReport({snapshot, spatial, metadata, viceHook, loader,
             lastCapturedPackets: playback ? Number(playback[2]) : null,
             lastSubmittedPackets: playback ? Number(playback[3]) : null,
         },
+        controls: {
+            sonyMapMode: (() => {
+                const mode=[...(viceHook+'\n'+loader).matchAll(/\[SpotifyControls\] Sony swipe path (enabled \(map\)|disabled; requires LARP_DS_TOUCHPAD=map|disabled by settings)/g)].at(-1);
+                return mode ? mode[1]==='enabled (map)' : null;
+            })(),
+            nativeSonySwipes: matches(viceHook+'\n'+loader,/\[SpotifyControls\] Sony swipe (?:left: next|right: previous)\./g),
+            nativeValveSwipes: matches(viceHook+'\n'+loader,/\[SpotifyControls\] Valve swipe (?:left: next|right: previous)\./g),
+            stationChangedRejections: matches(viceHook+'\n'+loader,/\[SpotifyControls\] Swipe rejected: custom station no longer selected\./g),
+            nextAccepted: matches(metadata,/Next track command accepted\./g),
+            previousAccepted: matches(metadata,/Previous track command accepted\./g),
+            transportNotConfirmed: matches(metadata,/(?:Next|Previous) track command not confirmed\./g),
+            transportRejected: matches(metadata,/Track command rejected:/g),
+        },
         bridge: {
             connected: metadata.includes('Connected to LARP native radio station.'),
             layoutRejected: metadata.includes('Bridge rejected:') && metadata.includes('installation layout'),

@@ -488,7 +488,10 @@ void trial() {
     const unsigned configuredPad=GetPrivateProfileIntW(L"Controls",L"SteamTouchpadMode",0,settingsFile.c_str());
     const unsigned steamPadMode=configuredPad<=2?configuredPad:0;
     if(swipesEnabled)logLine("[SpotifyControls] Sony swipe path enabled (map).");
-    else logLine("[SpotifyControls] Sony swipe path disabled; requires LARP_DS_TOUCHPAD=map.");
+    else if(touchpadSwipes) {
+        logLine("[SpotifyControls] Sony swipe path disabled; requires LARP_DS_TOUCHPAD=map.");
+        showNotification("Radio touchpad: map mode missing. Check launcher and restart game.");
+    } else logLine("[SpotifyControls] Sony swipe path disabled by settings.");
     const bool steamControllers=GetPrivateProfileIntW(L"Controls",L"SteamControllerSdl",1,settingsFile.c_str())==1;
     controller_track::Input triggerInput(steamControllers);
     bool loggedSteam=false,loggedValveTouch=false;
@@ -785,6 +788,9 @@ void trial() {
                 currentStation=(currentIndex==spotifyIndex && selectedName(spotifyIndex)==spotifyKey) ||
                     (portableSelected && currentIndex==noStation);
             }
+            // Do not send to a music session after a native station change.
+            // The launcher must disable native D-pad swipes before startup.
+            if(swipe&&!currentStation)logLine("[SpotifyControls] Swipe rejected: custom station no longer selected.");
             if (currentStation && (swipe?allowSwipe:ownSelectorOpen())) {
                 lastTrackInput=inputNow;
                 if(swipe)logLine(valveSwipe?
