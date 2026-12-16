@@ -7,8 +7,28 @@
 #include "../src/radio-trial/SonyTouch.h"
 #include "../src/radio-trial/ValveTouch.h"
 #include "../src/spatial-radio/AudioBlockMath.h"
+#include "../src/spatial-radio/RadialKeys.h"
 int main(){
     using namespace controller_track;
+    folder_radio::RadialKeyEdge radial;
+    assert(radial.sample(2,true)==0); // entering while held
+    assert(radial.sample(0,true)==0);
+    assert(radial.sample(2,true)==2);
+    assert(radial.sample(2,true)==0); // held
+    assert(radial.sample(4,true)==0); // no release
+    assert(radial.sample(0,true)==0);
+    assert(radial.sample(6,true)==0); // ambiguous
+    assert(radial.sample(2,true)==0);
+    assert(radial.sample(0,true)==0);
+    assert(radial.sample(4,true)==4);
+    assert(radial.sample(0,false)==0);
+    assert(radial.sample(1,true)==0); // focus/receiver loss
+    assert(radial.sample(0,true)==0);
+    assert(radial.sample(1,true)==1);
+    assert(radial.sample(0,true)==0);
+    assert(radial.sample(8,true)==8);
+    assert(radial.sample(0,true)==0);
+    assert(radial.sample(16,true)==16);
     char title[192]="Example"; assert(native_track_prompt::prepend(title,true));
     assert(!std::strncmp(title,native_track_prompt::line,sizeof(native_track_prompt::line)-1));
     assert(!std::strcmp(title+sizeof(native_track_prompt::line)-1,"Example"));

@@ -834,7 +834,12 @@ int runFolderMode(DWORD pid, const RadioLifetime& game, SpatialBridge* spatial, 
         const auto age = inputState.ageAt(now);
         const bool selected = (inputState.mode & selectedMode) && inputState.tick && age <= spatialSampleMaxAge;
         {
-            const auto pressed = controls.pollLegacy(pid, selected);
+            const bool radialEligible=selected&&!(inputState.mode&(receiverOffMode|cinematicMode))&&
+                !spatialPaused(*spatial)&&(inputState.gain.left>0||inputState.gain.right>0)&&
+                wheel&&InterlockedCompareExchange(&wheel->pauseStatus,0,0)==1;
+            const auto legacy=controls.pollLegacy(pid,selected);
+            const auto radial=controls.pollRadial(pid,radialEligible)&25u;
+            const auto pressed=legacy?legacy:radial;
             if (pressed & 1) cmd |= player.playing() ? folder_radio::kPause : folder_radio::kPlay;
             if (pressed & 24) {
                 const float change = ((pressed & 8) ? 0.05f : 0.0f) - ((pressed & 16) ? 0.05f : 0.0f);
@@ -959,7 +964,11 @@ void appControls(DWORD pid, const RadioLifetime& game, SpatialBridge& spatial, c
         const bool selected = (inputState.mode & selectedMode) && inputState.tick && age <= spatialSampleMaxAge;
         const bool selector = selected && (inputState.mode & radioSelectorMode) && age <= 150;
         interval = selector ? folder_radio::selectorInputInterval : 30;
-        const auto pressed = controls.pollLegacy(pid, selected);
+        const bool radialEligible=selected&&!(inputState.mode&(receiverOffMode|cinematicMode))&&
+            !spatialPaused(spatial)&&(inputState.gain.left>0||inputState.gain.right>0);
+        const auto legacy=controls.pollLegacy(pid,selected);
+        const auto radial=controls.pollRadial(pid,radialEligible)&25u;
+        const auto pressed=legacy?legacy:radial;
         if (!pressed) continue;
         if (pressed & 7) {
             if (!map) {

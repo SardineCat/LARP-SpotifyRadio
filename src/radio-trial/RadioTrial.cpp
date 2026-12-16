@@ -740,17 +740,19 @@ void trial() {
         }
         wasSelected = selected;
         // Sample direct input on the game thread. The remaining work keeps its 50 ms cadence.
-        const bool playSwipe=(swipesEnabled||valveSwipes) && gameplay && bridge &&
+        const bool playbackInput=gameplay && bridge &&
             controller_track::playbackEligible(seated,selected,device==FootMode::Headgear,
                 device==FootMode::Portable,index==noStation,audible,retuning,
                 receiverOff||headgearMuted||personal.poweredOff(),paused,cinematic);
+        const bool playSwipe=(swipesEnabled||valveSwipes)&&playbackInput;
+        const bool radialContext=trackControls.radialKeysEnabled()&&playbackInput;
         const auto nextUpdate = GetTickCount64() + 50;
         bool firstInputSample=true;
         do {
             const bool open = firstInputSample ? selector : ownSelectorOpen();
             firstInputSample=false;
             const auto inputNow=GetTickCount64();
-            const bool focused=(open||playSwipe)&&personal_radio_input::foreground();
+            const bool focused=(open||playSwipe||radialContext)&&personal_radio_input::foreground();
             const int trigger=triggerInput.poll(inputNow,open&&focused&&triggersEnabled);
             metadata_preview::nativeTrackController.store(triggerInput.connected(),std::memory_order_relaxed);
             if(triggerInput.steamActive()&&!loggedSteam){
@@ -759,6 +761,12 @@ void trial() {
             }
             unsigned pressed=trackControls.pollTrack(pid,open,open&&focused&&triggersEnabled,triggerInput.legacyPad());
             if(trigger)pressed|=trigger>0?2u:4u;
+            const bool radialAllowed=radialContext&&focused&&!spatialPaused(*spatial)&&bridge&&
+                InterlockedCompareExchange(&bridge->pauseStatus,0,0)==1;
+            const unsigned radial=trackControls.pollRadial(pid,radialAllowed)&6u;
+            // One shared track-command path for keyboard, controller and swipe.
+            // A competing input is discarded, not queued.
+            if(radial)pressed=pressed?6u:radial;
             const bool allowSwipe=(touch||valveSwipes) && focused && (open||playSwipe) && !spatialPaused(*spatial) &&
                 bridge && InterlockedCompareExchange(&bridge->pauseStatus,0,0)==1;
             const unsigned owner = allowSwipe ? (seated ? 1u : device==FootMode::Headgear ? 2u : 3u) : 0u;
@@ -791,8 +799,9 @@ void trial() {
             // Do not send to a music session after a native station change.
             // The launcher must disable native D-pad swipes before startup.
             if(swipe&&!currentStation)logLine("[SpotifyControls] Swipe rejected: custom station no longer selected.");
-            if (currentStation && (swipe?allowSwipe:ownSelectorOpen())) {
+            if (currentStation && (radial?radialAllowed:swipe?allowSwipe:ownSelectorOpen())) {
                 lastTrackInput=inputNow;
+                if(radial)logLine(radial==2?"[SpotifyControls] Radial key: next.":"[SpotifyControls] Radial key: previous.");
                 if(swipe)logLine(valveSwipe?
                     (swipe>0?"[SpotifyControls] Valve swipe left: next.":"[SpotifyControls] Valve swipe right: previous."):
                     (swipe>0?"[SpotifyControls] Sony swipe left: next.":"[SpotifyControls] Sony swipe right: previous."));
@@ -820,7 +829,7 @@ void trial() {
             if (sampledAt >= nextUpdate) break;
             const auto remaining = static_cast<DWORD>(nextUpdate - sampledAt);
             // With no Sony HID device, discovery at the outer 50 ms cadence is enough.
-            const bool fastInput = open || (allowSwipe && ((touch&&touch->hasDevices())||valveTouchAvailable));
+            const bool fastInput = open || radialAllowed || (allowSwipe && ((touch&&touch->hasDevices())||valveTouchAvailable));
             scriptWait(fastInput ? (std::min)(remaining, folder_radio::selectorInputInterval) : remaining);
         } while (!radioStopping.load() && GetTickCount64() < nextUpdate);
     }

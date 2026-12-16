@@ -1,3 +1,8 @@
+# 2.1.0-alpha.3 (development)
+
+- Steam Input radial-menu media commands through configurable radio-only keys, without requiring SDL3 or changing the native DualSense backend. Reuse shared next/previous arbitration, local/desktop media transport, and Volume Booster.
+- Native Valve SDL touchpads remain optional; avoid simultaneous Steam Input and native pad mappings. Windows hardware and build validation pending.
+
 # 2.1.0-alpha.2 (development)
 
 - Correct Sony swipe launcher configuration for newer runners supporting persistent user.ps1; retain legacy handling and conservative backup restoration. Add map-mode warnings and privacy-filtered track command diagnostics.
