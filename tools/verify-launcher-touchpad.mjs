@@ -3,14 +3,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { configureLauncher, launcherPaths, planLauncherTouchpad } from './launcher-touchpad.mjs';
 import { SetupTransaction } from './setup-transaction.mjs';
 
 const assignment = "$env:LARP_DS_TOUCHPAD = 'map'";
+const dualsense = "$env:LARP_DUALSENSE = '1'";
+const digest = data=>createHash('sha256').update(data).digest('hex');
 for (const nl of ['\n','\r\n']) {
     const header = '# launcher café'+nl+'param([string]$Path)'+nl;
     const source = header+'Start-Process -FilePath $Path'+nl;
-    const expected = header+assignment+nl+'Start-Process -FilePath $Path'+nl;
+    const expected = header+assignment+nl+dualsense+nl+'Start-Process -FilePath $Path'+nl;
     for (const encode of [
         s=>Buffer.from(s),
         s=>Buffer.concat([Buffer.from([239,187,191]),Buffer.from(s)]),
@@ -23,15 +26,18 @@ for (const nl of ['\n','\r\n']) {
     }
     const comment="# $env:LARP_DS_TOUCHPAD = 'off'"+nl;
     assert.equal(configureLauncher(Buffer.from(comment+'Start-Process game.exe'+nl)).toString(),
-        comment+assignment+nl+'Start-Process game.exe'+nl);
+        comment+assignment+nl+dualsense+nl+'Start-Process game.exe'+nl);
     const old="$env:LARP_DS_TOUCHPAD = 'off' # keep comment"+nl+'Start-Process game.exe'+nl;
-    assert.equal(configureLauncher(Buffer.from(old)).toString(),assignment+' # keep comment'+nl+'Start-Process game.exe'+nl);
+    assert.equal(configureLauncher(Buffer.from(old)).toString(),dualsense+nl+assignment+' # keep comment'+nl+'Start-Process game.exe'+nl);
 }
 for (const invalid of [
     "if ($true) { $env:LARP_DS_TOUCHPAD = 'off' }\nStart-Process game.exe\n",
     "$env:LARP_DS_TOUCHPAD = 'off'\n$env:LARP_DS_TOUCHPAD = 'map'\n",
     "$env:LARP_DS_TOUCHPAD = $mode\nStart-Process game.exe\n",
     "Set-Item Env:LARP_DS_TOUCHPAD map\nStart-Process game.exe\n",
+    "if ($true) { $env:LARP_DUALSENSE = '0' }\nStart-Process game.exe\n",
+    "$env:LARP_DUALSENSE = $unknown\nStart-Process game.exe\n",
+    "$env:LARP_DUALSENSE = '0'\n$env:LARP_DUALSENSE = '1'\nStart-Process game.exe\n",
     "Start-Process game.exe\n# SIG # Begin signature block\n",
     "param(\n"
 ]) assert.throws(()=>configureLauncher(Buffer.from(invalid)));
@@ -41,7 +47,7 @@ const {file,backup}=launcherPaths(root);
 const user=launcherPaths(root,true);
 const policy={managed:[file,backup,user.file,user.backup],inis:[],originals:[]};
 const source=Buffer.from("# original\r\nStart-Process game.exe\r\n");
-const desired=Buffer.from("# original\r\n"+assignment+"\r\nStart-Process game.exe\r\n");
+const desired=Buffer.from("# original\r\n"+assignment+"\r\n"+dualsense+"\r\nStart-Process game.exe\r\n");
 async function apply(action,receipt,interrupt=false) {
     const transaction=new SetupTransaction(root,null), preparations=[];
     const plan=planLauncherTouchpad(action,root,receipt,transaction,preparations);
@@ -93,6 +99,7 @@ try {
     assert.equal(migrated.receipt.version,2);
     assert.deepEqual(migrated.receipt.legacy,second.receipt);
     assert.match(fs.readFileSync(user.file,'utf8'),/LARP_DS_TOUCHPAD = 'map'/);
+    assert.match(fs.readFileSync(user.file,'utf8'),/LARP_DUALSENSE = '1'/);
     assert.deepEqual(fs.readFileSync(file),modern);
     assert.equal((await apply('update',migrated.receipt)).receipt.user.patched,migrated.receipt.user.patched);
     await apply('uninstall',migrated.receipt,true);
@@ -107,5 +114,44 @@ try {
     await apply('uninstall',installedUser.receipt);
     assert.deepEqual(fs.readFileSync(user.file),originalUser);
     assert(!fs.existsSync(user.backup));
+
+    // Pre-existing controller preferences are not owned or deleted.
+    const preconfigured=Buffer.from(dualsense+'\r\n'+assignment+'\r\n');
+    fs.writeFileSync(user.file,preconfigured);
+    assert.equal((await apply('install')).receipt,undefined);
+    assert.deepEqual(fs.readFileSync(user.file),preconfigured);
+    assert(!fs.existsSync(user.backup));
+
+    // Preserve old values and restore them after an unrelated edit.
+    const prior=Buffer.from("$env:LARP_DUALSENSE = 0\r\n$env:LARP_DS_TOUCHPAD = 'off'\r\n");
+    fs.writeFileSync(user.file,prior);
+    const configured=await apply('install',undefined,true);
+    assert.equal(configured.receipt.user.settings,2);
+    assert.match(fs.readFileSync(user.file,'utf8'),/LARP_DUALSENSE = '1'/);
+    assert.match(fs.readFileSync(user.file,'utf8'),/LARP_DS_TOUCHPAD = 'map'/);
+    const extra=Buffer.from("# user's later edit\r\n$env:LARP_FRAME_RATE = '60'\r\n");
+    fs.appendFileSync(user.file,extra);
+    await apply('uninstall',configured.receipt,true);
+    assert.deepEqual(fs.readFileSync(user.file),Buffer.concat([prior,extra]));
+    assert(!fs.existsSync(user.backup));
+
+    // Upgrade a v2 alpha.2 map-only receipt, retaining original bytes.
+    fs.writeFileSync(user.file,Buffer.concat([originalUser,Buffer.from(assignment+'\r\n')]));
+    fs.writeFileSync(user.backup,originalUser);
+    const oldReceipt={version:2,user:{original:digest(originalUser),patched:digest(fs.readFileSync(user.file))}};
+    const upgraded=await apply('update',oldReceipt,true);
+    assert.equal(upgraded.receipt.user.settings,2);
+    assert.equal(upgraded.receipt.user.original,oldReceipt.user.original);
+    assert.match(fs.readFileSync(user.file,'utf8'),/LARP_DUALSENSE = '1'/);
+    await apply('uninstall',upgraded.receipt,true);
+    assert.deepEqual(fs.readFileSync(user.file),originalUser);
+
+    // If a user edits an owned assignment, never remove or overwrite it.
+    const editable=await apply('install');
+    const edited=fs.readFileSync(user.file,'utf8').replace(dualsense,"$env:LARP_DUALSENSE = '0'");
+    fs.writeFileSync(user.file,edited);
+    assert.match((await apply('uninstall',editable.receipt)).message,/preserved/);
+    assert.equal(fs.readFileSync(user.file,'utf8'),edited);
+    assert.deepEqual(fs.readFileSync(user.backup),originalUser);
 } finally {fs.rmSync(root,{recursive:true,force:true});}
 console.log('Launcher syntax, encoding, install/update/uninstall, recovery and preservation checks passed.');

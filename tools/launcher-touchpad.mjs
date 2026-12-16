@@ -52,8 +52,10 @@ try {
             $assign = $refs[0].Parent
             if ($assign -isnot [System.Management.Automation.Language.AssignmentStatementAst] -or $assign.Left -ne $refs[0] -or $assign.Operator -ne 'Equals' -or $a.EndBlock.Statements -notcontains $assign) { throw 'Existing controller setting is not a simple top-level assignment.' }
             $rhs = $assign.Right.Extent.Text
-            if ($rhs -notmatch '^(?:''[A-Za-z0-9_-]+''|"[A-Za-z0-9_-]+")$') { throw 'Existing controller value is dynamic or unfamiliar.' }
-            if ($rhs.Substring(1,$rhs.Length-2) -ceq $value) { continue }
+            if ($rhs -match '^(?:''[A-Za-z0-9_-]+''|"[A-Za-z0-9_-]+")$') { $literal = $rhs.Substring(1,$rhs.Length-2) }
+            elseif ($key -eq 'LARP_DUALSENSE' -and $rhs -match '^[01]$') { $literal = $rhs }
+            else { throw 'Existing controller value is dynamic or unfamiliar.' }
+            if ($literal -ceq $value) { continue }
             if ($userOverride) {
                 # Keep the user's original assignment. Our owned block runs
                 # afterwards; deleting it restores the original behavior.
