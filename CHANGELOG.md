@@ -1,3 +1,10 @@
+# 2.1.0-alpha.4 (development)
+
+- Performance and stability only: radial-only input uses the 50 ms game loop; native selector and touchpad timing remains unchanged. Share focus and pause checks, reduce duplicate SDL device discovery and avoid repeated media-session allocations.
+- Retry failed desktop command bridge mapping instead of retaining an unusable handle. Recheck foreground before dispatching track/desktop commands.
+- Add offline comparison of existing audio diagnostic intervals and synthetic regression tests; no runtime diagnostics format or end-user features added.
+- Keep DSP, buffer sizes, route verification cadence and receiver ownership rules unchanged. Hardware benchmark and Windows build pending.
+
 # 2.1.0-alpha.3 (development)
 
 - Installer automatically configures native Sony/XInput compatibility and map touchpad mode; upgrades older launcher receipts and removes its owned settings during uninstall while preserving unrelated edits.

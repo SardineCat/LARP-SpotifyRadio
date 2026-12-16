@@ -40,6 +40,8 @@ foreach ($script in 'Install.mjs','tools/launcher-touchpad.mjs','tools/verify-la
 if ($LASTEXITCODE -ne 0) { throw 'Launcher touchpad regression tests failed.' }
 & $Node (Join-Path $sourceRoot 'tools/verify-diagnostic-version.mjs')
 if ($LASTEXITCODE -ne 0) { throw 'Diagnostic version regression tests failed.' }
+& $Node (Join-Path $sourceRoot 'tools/compare-audio-diagnostics.mjs') --self-test
+if ($LASTEXITCODE -ne 0) { throw 'Audio diagnostic comparison tests failed.' }
 if (!$PreserveReleaseBinaries) {
     Push-Location $sourceRoot
     try {
