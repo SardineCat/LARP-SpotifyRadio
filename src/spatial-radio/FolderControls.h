@@ -46,15 +46,24 @@ struct ControlInput {
 
     bool isEnabled() const { return enabled; }
     bool radialKeysEnabled()const{return enabled&&radialEnabled;}
+    // Use one foreground snapshot per input sample. Callers still perform
+    // live receiver/focus checks before dispatching a game-thread command.
+    static bool hasFocus(DWORD pid) { return foreground(pid); }
     unsigned pollRadial(DWORD pid,bool eligible){
-        if(!radialKeysEnabled()||!eligible||!foreground(pid))return radialEdge.sample(0,false);
+        return pollRadialFocused(eligible&&radialKeysEnabled()&&foreground(pid));
+    }
+    unsigned pollRadialFocused(bool eligible){
+        if(!radialKeysEnabled()||!eligible)return radialEdge.sample(0,false);
         unsigned active=0;
         for(size_t i=0;i<radialKeys.size();++i)if(down(radialKeys[i]))active|=1u<<i;
         return radialEdge.sample(active,true);
     }
 
     unsigned pollLegacy(DWORD pid, bool selected) {
-        if (!enabled || !foreground(pid)) { ready = false; return 0; }
+        return pollLegacyFocused(enabled&&foreground(pid),selected);
+    }
+    unsigned pollLegacyFocused(bool focused,bool selected) {
+        if (!enabled || !focused) { ready = false; return 0; }
         const bool chord = down(VK_CONTROL) && down(VK_MENU);
         const WORD rawPad = modifier ? currentPad() : 0;
         const WORD pad = held(rawPad, modifier) ? rawPad : 0;
@@ -68,7 +77,10 @@ struct ControlInput {
     }
 
     unsigned pollTrack(DWORD pid, bool selectorOpen, bool padSampled=false, WORD sampledPad=0) {
-        if (!enabled || !selectorOpen || !foreground(pid)) {
+        return pollTrackFocused(selectorOpen&&enabled&&foreground(pid),padSampled,sampledPad);
+    }
+    unsigned pollTrackFocused(bool selectorFocused, bool padSampled=false, WORD sampledPad=0) {
+        if (!enabled || !selectorFocused) {
             selectorReady = false;
             return 0;
         }

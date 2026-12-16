@@ -10,6 +10,10 @@
 #include "../src/spatial-radio/RadialKeys.h"
 int main(){
     using namespace controller_track;
+    static_assert(!folder_radio::fastTrackSampling(false,false));
+    static_assert(folder_radio::fastTrackSampling(true,false));
+    static_assert(folder_radio::fastTrackSampling(false,true));
+    static_assert(folder_radio::fastTrackSampling(true,true));
     folder_radio::RadialKeyEdge radial;
     assert(radial.sample(2,true)==0); // entering while held
     assert(radial.sample(0,true)==0);

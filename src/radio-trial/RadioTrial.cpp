@@ -759,16 +759,17 @@ void trial() {
                 logLine("[SpotifyControls] Valve Steam Controller via host SDL3; native action glyphs follow runner prompt style.");
                 loggedSteam=true;
             }
-            unsigned pressed=trackControls.pollTrack(pid,open,open&&focused&&triggersEnabled,triggerInput.legacyPad());
+            unsigned pressed=trackControls.pollTrackFocused(open&&focused,open&&focused&&triggersEnabled,triggerInput.legacyPad());
             if(trigger)pressed|=trigger>0?2u:4u;
-            const bool radialAllowed=radialContext&&focused&&!spatialPaused(*spatial)&&bridge&&
-                InterlockedCompareExchange(&bridge->pauseStatus,0,0)==1;
-            const unsigned radial=trackControls.pollRadial(pid,radialAllowed)&6u;
+            const bool swipeContext=(touch||valveSwipes)&&(open||playSwipe);
+            const bool inputAllowed=(radialContext||swipeContext)&&focused&&bridge&&
+                !spatialPaused(*spatial)&&InterlockedCompareExchange(&bridge->pauseStatus,0,0)==1;
+            const bool radialAllowed=radialContext&&inputAllowed;
+            const unsigned radial=trackControls.pollRadialFocused(radialAllowed)&6u;
             // One shared track-command path for keyboard, controller and swipe.
             // A competing input is discarded, not queued.
             if(radial)pressed=pressed?6u:radial;
-            const bool allowSwipe=(touch||valveSwipes) && focused && (open||playSwipe) && !spatialPaused(*spatial) &&
-                bridge && InterlockedCompareExchange(&bridge->pauseStatus,0,0)==1;
+            const bool allowSwipe=swipeContext&&inputAllowed;
             const unsigned owner = allowSwipe ? (seated ? 1u : device==FootMode::Headgear ? 2u : 3u) : 0u;
             if(owner!=touchOwner){
                 if(touch)touch->reset();
@@ -799,7 +800,8 @@ void trial() {
             // Do not send to a music session after a native station change.
             // The launcher must disable native D-pad swipes before startup.
             if(swipe&&!currentStation)logLine("[SpotifyControls] Swipe rejected: custom station no longer selected.");
-            if (currentStation && (radial?radialAllowed:swipe?allowSwipe:ownSelectorOpen())) {
+            if (currentStation && personal_radio_input::foreground() &&
+                (radial?radialAllowed:swipe?allowSwipe:ownSelectorOpen())) {
                 lastTrackInput=inputNow;
                 if(radial)logLine(radial==2?"[SpotifyControls] Radial key: next.":"[SpotifyControls] Radial key: previous.");
                 if(swipe)logLine(valveSwipe?
@@ -828,8 +830,11 @@ void trial() {
             const auto sampledAt = GetTickCount64();
             if (sampledAt >= nextUpdate) break;
             const auto remaining = static_cast<DWORD>(nextUpdate - sampledAt);
-            // With no Sony HID device, discovery at the outer 50 ms cadence is enough.
-            const bool fastInput = open || radialAllowed || (allowSwipe && ((touch&&touch->hasDevices())||valveTouchAvailable));
+            // Radial keys are held 100–150 ms by the documented layout;
+            // the 50 ms outer sample is sufficient when no gesture reader is active.
+            // Preserve 12 ms selector/native touch sampling, including first contact.
+            const bool fastInput = folder_radio::fastTrackSampling(open,
+                allowSwipe && ((touch&&touch->hasDevices())||valveTouchAvailable));
             scriptWait(fastInput ? (std::min)(remaining, folder_radio::selectorInputInterval) : remaining);
         } while (!radioStopping.load() && GetTickCount64() < nextUpdate);
     }

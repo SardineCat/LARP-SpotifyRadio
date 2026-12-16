@@ -837,8 +837,9 @@ int runFolderMode(DWORD pid, const RadioLifetime& game, SpatialBridge* spatial, 
             const bool radialEligible=selected&&!(inputState.mode&(receiverOffMode|cinematicMode))&&
                 !spatialPaused(*spatial)&&(inputState.gain.left>0||inputState.gain.right>0)&&
                 wheel&&InterlockedCompareExchange(&wheel->pauseStatus,0,0)==1;
-            const auto legacy=controls.pollLegacy(pid,selected);
-            const auto radial=controls.pollRadial(pid,radialEligible)&25u;
+            const bool focused=controls.isEnabled()&&folder_radio::ControlInput::hasFocus(pid);
+            const auto legacy=controls.pollLegacyFocused(focused,selected);
+            const auto radial=controls.pollRadialFocused(focused&&radialEligible)&25u;
             const auto pressed=legacy?legacy:radial;
             if (pressed & 1) cmd |= player.playing() ? folder_radio::kPause : folder_radio::kPlay;
             if (pressed & 24) {
@@ -966,14 +967,18 @@ void appControls(DWORD pid, const RadioLifetime& game, SpatialBridge& spatial, c
         interval = selector ? folder_radio::selectorInputInterval : 30;
         const bool radialEligible=selected&&!(inputState.mode&(receiverOffMode|cinematicMode))&&
             !spatialPaused(spatial)&&(inputState.gain.left>0||inputState.gain.right>0);
-        const auto legacy=controls.pollLegacy(pid,selected);
-        const auto radial=controls.pollRadial(pid,radialEligible)&25u;
+        const bool focused=controls.isEnabled()&&folder_radio::ControlInput::hasFocus(pid);
+        const auto legacy=controls.pollLegacyFocused(focused,selected);
+        const auto radial=controls.pollRadialFocused(focused&&radialEligible)&25u;
         const auto pressed=legacy?legacy:radial;
-        if (!pressed) continue;
+        if (!pressed || !folder_radio::ControlInput::hasFocus(pid)) continue;
         if (pressed & 7) {
             if (!map) {
                 map = OpenFileMappingW(FILE_MAP_WRITE, FALSE, name.c_str());
-                if (map) wheel = static_cast<volatile LONG*>(MapViewOfFile(map, FILE_MAP_WRITE, 0, 0, 424));
+                if (map) {
+                    wheel = static_cast<volatile LONG*>(MapViewOfFile(map, FILE_MAP_WRITE, 0, 0, 424));
+                    if (!wheel) { CloseHandle(map); map=nullptr; }
+                }
             }
             if (wheel) {
                 folder_radio::publishDesktopCommand(wheel[104], pressed);

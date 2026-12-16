@@ -32,6 +32,7 @@ class SteamControllerSdl {
     int (*buttonFromString)(const char*)=nullptr;
     bool (*hasButton)(Gamepad*,int)=nullptr;
     bool ready=false,touchReady=false;
+    int padClick[2]{-1,-1}, genericClick=-1;
     uint64_t nextScan=0,nextResolve=0;
     struct Slot {
         Id id=0; bool present=false; unsigned left=0,right=0,buttons=0;
@@ -66,6 +67,11 @@ class SteamControllerSdl {
                 resolve(finger,"SDL_GetGamepadTouchpadFinger");
             resolve(buttonFromString,"SDL_GetGamepadButtonFromString");
             resolve(hasButton,"SDL_GamepadHasButton");
+            if(buttonFromString&&hasButton){
+                padClick[0]=buttonFromString("lefttouchpad");
+                padClick[1]=buttonFromString("righttouchpad");
+                genericClick=buttonFromString("touchpad");
+            }
         }
         return ready;
     }
@@ -85,10 +91,9 @@ class SteamControllerSdl {
             if(buttonFromString&&hasButton){
                 // Dedicated mappings where provided; a common click mapping
                 // is conservatively treated as a click on either pad.
-                const int specific=buttonFromString(i?"righttouchpad":"lefttouchpad");
-                const int generic=buttonFromString("touchpad");
+                const int specific=padClick[i];
                 if(specific>=0&&hasButton(pad,specific))slot.click[i]=specific;
-                else if(generic>=0&&hasButton(pad,generic))slot.click[i]=generic;
+                else if(genericClick>=0&&hasButton(pad,genericClick))slot.click[i]=genericClick;
             }
         }
     }
@@ -103,11 +108,16 @@ class SteamControllerSdl {
             else touchCaps(slot,pad);
         }
         for(int i=0;i<count&&i<128;++i){
-            if(!ids[i]||!recognized(fromId(ids[i])))continue;
+            if(!ids[i])continue;
             bool known=false;
             for(const auto& slot:slots)if(slot.id==ids[i])known=true;
-            if(known)continue;
-            for(auto& slot:slots)if(!slot.id){slot.id=ids[i];touchCaps(slot,fromId(ids[i]));break;}
+            if(known)continue; // already validated in the first pass
+            Slot* vacant=nullptr;
+            for(auto& slot:slots)if(!slot.id){vacant=&slot;break;}
+            if(!vacant)break;
+            auto* pad=fromId(ids[i]);
+            if(!recognized(pad))continue;
+            vacant->id=ids[i];touchCaps(*vacant,pad);
         }
         freeList(ids);
     }

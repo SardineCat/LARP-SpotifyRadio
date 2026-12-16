@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.Linq;
@@ -106,8 +107,15 @@ internal static class RadioDesktop {
     static GlobalSystemMediaTransportControlsSession UniqueSession(
         GlobalSystemMediaTransportControlsSessionManager manager,
         Func<GlobalSystemMediaTransportControlsSession,bool> filter) {
-        var candidates = manager.GetSessions().Where(filter).Take(2).ToArray();
-        return candidates.Length == 1 ? candidates[0] : null;
+        // Transport must still refuse ambiguity. Stop at the second match
+        // without allocating a LINQ iterator/array on every verification.
+        GlobalSystemMediaTransportControlsSession chosen=null;
+        foreach(var candidate in manager.GetSessions()) {
+            if(!filter(candidate))continue;
+            if(chosen!=null)return null;
+            chosen=candidate;
+        }
+        return chosen;
     }
 
     static bool Transport(GlobalSystemMediaTransportControlsSession session, int commands) {
@@ -452,7 +460,8 @@ internal static class RadioDesktop {
                 string lastTitle=null, lastArtist=null;
                 byte[] artwork=null;
                 bool hadError=false, timedOut=false;
-                string previousInventory=null;
+                int previousTotal=-1, previousMatching=-1;
+                var candidates=new List<GlobalSystemMediaTransportControlsSession>(4);
                 int wake;
                 manager.SessionsChanged+=sessionsChanged;
                 try {
@@ -470,7 +479,8 @@ internal static class RadioDesktop {
                             int focus=Interlocked.Exchange(ref currentEvents,0);
                             var current=manager.GetCurrentSession();
                             var available=manager.GetSessions();
-                            var candidates=available.Where(filter).ToList();
+                            candidates.Clear();
+                            foreach(var candidate in available)if(filter(candidate))candidates.Add(candidate);
                             if(current!=null&&filter(current)&&!candidates.Contains(current))
                                 candidates.Add(current);
                             // The usual single-session case needs no WinRT playback/timeline
@@ -482,10 +492,10 @@ internal static class RadioDesktop {
                                     .ThenByDescending(SessionUpdated).ThenByDescending(item=>Object.Equals(item,observed))
                                     .FirstOrDefault();
                             // Ranking YTMDesktop sessions here only selects read-only metadata. Transport still requires a unique player.
-                            string inventory=String.Format("total={0} matching={1}", available.Count,candidates.Count);
-                            if(inventory!=previousInventory||!Object.Equals(session,observed)) {
-                                Note("GSMTC sessions "+inventory+" selected="+SessionLabel(session));
-                                previousInventory=inventory;
+                            if(available.Count!=previousTotal||candidates.Count!=previousMatching||!Object.Equals(session,observed)) {
+                                Note(String.Format("GSMTC sessions total={0} matching={1} selected={2}",
+                                    available.Count,candidates.Count,SessionLabel(session)));
+                                previousTotal=available.Count;previousMatching=candidates.Count;
                             }
                             if(!Object.Equals(session,observed)) {
                                 if(observed!=null) {
