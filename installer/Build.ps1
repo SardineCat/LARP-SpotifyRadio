@@ -31,6 +31,11 @@ $build = Join-Path $PSScriptRoot ('build-' + [Guid]::NewGuid().ToString('N'))
 $payload = Join-Path $build 'payload'
 $null = New-Item -ItemType Directory -Path "$payload/engine","$PSScriptRoot/dist" -Force
 $sourceRoot = (Resolve-Path -LiteralPath $StableSource).Path
+# Fail early on malformed JavaScript, before any launcher or installer tests.
+foreach ($script in 'Install.mjs','tools/launcher-touchpad.mjs','tools/verify-launcher-touchpad.mjs','tools/verify-setup.mjs','installer/src/audio-setup.mjs') {
+    & $Node --check (Join-Path $sourceRoot $script)
+    if ($LASTEXITCODE -ne 0) { throw "JavaScript syntax check failed: $script" }
+}
 & $Node (Join-Path $sourceRoot 'tools/verify-launcher-touchpad.mjs')
 if ($LASTEXITCODE -ne 0) { throw 'Launcher touchpad regression tests failed.' }
 & $Node (Join-Path $sourceRoot 'tools/verify-diagnostic-version.mjs')

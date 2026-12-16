@@ -65,7 +65,7 @@ function parseLauncher(text,userOverride=false) {
         throw new Error('Windows PowerShell parser unavailable.');
     const executable = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
     const result = spawnSync(executable, ['-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',
-        Buffer.from('$userOverride = ], {
+        Buffer.from('$userOverride = $' + (userOverride ? 'true' : 'false') + '\n' + analyzer, 'utf16le').toString('base64')], {
         input: Buffer.from(text,'utf16le').toString('base64')+'\n',
         encoding:'utf8', windowsHide:true, timeout:15000, maxBuffer:8*maxBytes
     });
@@ -210,104 +210,4 @@ export function planLauncherTouchpad(action,root,receipt,transaction,preparation
         message:plans.map(([,plan])=>plan.message).join(''),
         verify(){for(const [,plan] of plans)plan.verify();}
     };
-}
-+(userOverride?'true':'false')+'\n'+analyzer,'utf16le').toString('base64')], {
-        input: Buffer.from(text,'utf16le').toString('base64')+'\n',
-        encoding:'utf8', windowsHide:true, timeout:15000, maxBuffer:8*maxBytes
-    });
-    if (result.error || result.status !== 0) throw new Error('Launcher syntax check failed.');
-    const answer = result.stdout.trim();
-    if (answer === 'UNCHANGED') return text;
-    if (answer.startsWith('SKIP:')) throw new Error(answer.slice(5).split(/\r?\n/)[0]);
-    if (!/^PATCH:[A-Za-z0-9+/]+={0,2}$/.test(answer)) throw new Error('Unexpected launcher parser output.');
-    const decoded = Buffer.from(answer.slice(6),'base64');
-    if (decoded.length % 2) throw new Error('Invalid launcher parser output.');
-    return decoded.toString('utf16le');
-}
-
-// Strict round-trip encoding check. Unknown encodings are preserved, not guessed.
-export function configureLauncher(input, parse = parseLauncher) {
-    if (!input.length || input.length > maxBytes) throw new Error('Launcher is empty or unusually large.');
-    if (input.subarray(0,4).equals(Buffer.from([255,254,0,0])) ||
-        input.subarray(0,4).equals(Buffer.from([0,0,254,255]))) throw new Error('Unsupported launcher encoding.');
-    let encoding='utf8', bom=0, bigEndian=false;
-    if (input.subarray(0,3).equals(Buffer.from([239,187,191]))) bom=3;
-    else if (input.subarray(0,2).equals(Buffer.from([255,254]))) {bom=2;encoding='utf16le';}
-    else if (input.subarray(0,2).equals(Buffer.from([254,255]))) {bom=2;encoding='utf16le';bigEndian=true;}
-    const raw=input.subarray(bom);
-    if (encoding==='utf16le' && raw.length%2) throw new Error('Unsupported launcher encoding.');
-    const text=(bigEndian?Buffer.from(raw).swap16():raw).toString(encoding);
-    const encode=value=>{
-        const body=Buffer.from(value,encoding);
-        return bigEndian?body.swap16():body;
-    };
-    if (text.includes('\0') || !encode(text).equals(raw)) throw new Error('Unsupported launcher encoding.');
-    const edited=parse(text);
-    return edited===text?input:Buffer.concat([input.subarray(0,bom),encode(edited)]);
-}
-
-function readSafe(file) {
-    const entry=fs.lstatSync(file,{throwIfNoEntry:false});
-    if (!entry) return null;
-    if (!entry.isFile() || entry.isSymbolicLink() || entry.nlink!==1 || entry.size>maxBytes)
-        throw new Error('Unsafe launcher or backup path.');
-    const data=fs.readFileSync(file);
-    if(data.length>maxBytes) throw new Error('Launcher or backup is unusually large.');
-    return data;
-}
-
-// Only the runner's exact bin/launch.ps1 and fixed backup are managed.
-// Backup and replacement are staged in the same journal as the installation.
-export function planLauncherTouchpad(action,root,receipt,transaction,preparations,parse) {
-    const {file,backup}=launcherPaths(root);
-    const result={receipt, message:'', verify(){}};
-    const note=message=>{result.message='\n'+message;return result;};
-    const warning=reason=>note('Touchpad launcher unchanged: '+reason);
-    if(action==='uninstall'&&!receipt)return result;
-    let original, saved, next;
-    try {
-        if(!fs.existsSync(path.dirname(file)))return warning('bin/launch.ps1 not found; configure map manually if supported.');
-        assertUnredirectedPaths([file,backup]);
-        original=readSafe(file);
-        saved=readSafe(backup);
-        if(receipt) {
-            if(!hexHash(receipt.original)||!hexHash(receipt.patched)||!original||!saved||
-                sha(original)!==receipt.patched||sha(saved)!==receipt.original)
-                return warning('launcher or backup changed; preserved for manual review.');
-            if(action!=='uninstall')return note('Touchpad map mode already configured (verified backup retained).');
-            next=saved;
-        } else {
-            if(action==='uninstall')return result;
-            if(!original)return warning('bin/launch.ps1 not found; configure map manually if supported.');
-            if(saved)return warning('unregistered backup exists; preserved for manual review.');
-            next=configureLauncher(original,parse);
-            if(next.equals(original))return note('Touchpad map mode already configured; no changes made.');
-        }
-    } catch(error) {
-        return warning(String(error.message).split(/\r?\n/)[0]);
-    }
-    // Validate again immediately before commit, including absence of a new backup.
-    result.verify=()=>{
-        assertUnredirectedPaths([file,backup]);
-        const now=readSafe(file), currentBackup=readSafe(backup);
-        if(!now||!now.equals(original)||(saved?!currentBackup||!currentBackup.equals(saved):currentBackup!==null))
-            throw new Error('Launcher or backup changed while preparing setup. Try again.');
-    };
-    const stageBytes=(destination,bytes)=>{
-        const stage=transaction.stage(destination);
-        preparations.push(()=>fs.writeFileSync(stage,bytes,{flag:'wx'}));
-        transaction.move(stage,destination,sha(bytes));
-    };
-    if(action==='uninstall') {
-        transaction.move(file,transaction.hold(file),sha(original));
-        stageBytes(file,next);
-        transaction.move(backup,transaction.hold(backup),sha(saved));
-        result.receipt=undefined;
-        return note('Restored original touchpad launcher.');
-    }
-    stageBytes(backup,original);
-    transaction.move(file,transaction.hold(file),sha(original));
-    stageBytes(file,next);
-    result.receipt={original:sha(original),patched:sha(next)};
-    return note('Configured Sony touchpad map mode in bin/launch.ps1; original launcher backed up.');
 }
