@@ -1,5 +1,7 @@
 # 2.1.0-alpha.4 (development)
 
+- Stamp native loader, spatial audio and metadata startup logs with the compiled semantic version, shared build ID and UTC build time. No playback changes.
+
 - Performance and stability only: radial-only input uses the 50 ms game loop; native selector and touchpad timing remains unchanged. Share focus and pause checks, reduce duplicate SDL device discovery and avoid repeated media-session allocations.
 - Retry failed desktop command bridge mapping instead of retaining an unusable handle. Recheck foreground before dispatching track/desktop commands.
 - Add offline comparison of existing audio diagnostic intervals and synthetic regression tests; no runtime diagnostics format or end-user features added.

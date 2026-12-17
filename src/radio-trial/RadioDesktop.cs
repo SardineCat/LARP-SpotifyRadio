@@ -722,6 +722,8 @@ internal static class RadioDesktop {
                 using(var output=new StreamWriter(Path.Combine(folder,"SpotifyRadioDesktop.log"),false)) {
                     log=output;
                     output.AutoFlush=true;
+                    output.WriteLine("[radio-build] component=metadata version="+RadioBuildIdentity.Version+
+                        " buildId="+RadioBuildIdentity.Id+" builtUtc="+RadioBuildIdentity.Utc);
                     try {
                         if(!MatchesLarpLayout(folder,game.MainModule.FileName) && !MatchesViseLayout(folder,game.MainModule.FileName)) {
                             Note("Bridge rejected: SpotifyRadioMetadata.exe does not match the ViceHook or VISE directories for this runner.");
