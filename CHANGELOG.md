@@ -1,5 +1,7 @@
 # 2.1.0-alpha.3 (development)
 
+- Stamp native loader, spatial audio and metadata startup logs with the compiled semantic version, shared build ID and UTC build time. No playback changes.
+
 - Installer automatically configures native Sony/XInput compatibility and map touchpad mode; upgrades older launcher receipts and removes its owned settings during uninstall while preserving unrelated edits.
 
 - Steam Input radial-menu media commands through configurable radio-only keys, without requiring SDL3 or changing the native DualSense backend. Reuse shared next/previous arbitration, local/desktop media transport, and Volume Booster.

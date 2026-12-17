@@ -39,6 +39,7 @@ RADIO_IMPORT void showNotification(const char*);
 #include "PersonalRadioInput.h"
 #include "ControllerTrackInput.h"
 #include "SonyTouchWin.h"
+#include "../../build/RadioBuildIdentity.h"
 namespace {
 std::atomic<bool> radioStopping{false};
 HANDLE stopEvent = nullptr;
@@ -848,6 +849,11 @@ void requestRadioStop() {
 }
 
 void runRadio(HMODULE module) {
+#ifdef SPOTIFY_VISE
+    logLine("[radio-build] component=vise version=" RADIO_BUILD_VERSION " buildId=" RADIO_BUILD_ID " builtUtc=" RADIO_BUILD_UTC);
+#else
+    logLine("[radio-build] component=vicehook version=" RADIO_BUILD_VERSION " buildId=" RADIO_BUILD_ID " builtUtc=" RADIO_BUILD_UTC);
+#endif
     const DWORD pid = GetCurrentProcessId();
     const auto base = reinterpret_cast<uintptr_t>(getGameBase());
     if (!supported(base) || !vehicle_position::available() || !receiverSupported(base)) {

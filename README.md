@@ -2,6 +2,8 @@
 
 > Development candidate on SardineCat's fork. [Alpha.3 changes and test requirements](docs/Release-v2.1.0-alpha.3.md). The stable release links below refer to upstream v2.0.1; this branch is not a published release.
 
+[Runtime log version and build identification](docs/Runtime-Log-Identity.md)
+
 ![Spotify Radio station artwork](assets/SpotifyRadio.png)
 
 Spotify Radio is a Windows mod that brings your music to the game's radio wheel. It uses the WKTT station slot and supports Spotify desktop, YouTube Music through YTMDesktop, and local files. All three sources were tested in VODKA with both ViceHook and VISE. The maintainer confirmed the headphone switching and radio-wheel control fixes in-game.

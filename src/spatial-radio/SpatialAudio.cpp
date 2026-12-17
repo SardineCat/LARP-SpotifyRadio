@@ -26,6 +26,7 @@
 #include "RadioLifetime.h"
 #include "AudioSource.h"
 #include "SpotifyRenderQueue.h"
+#include "../../build/RadioBuildIdentity.h"
 
 #pragma comment(lib, "avrt.lib")
 
@@ -1010,6 +1011,8 @@ int main(int argc, char** argv) {
     FILE* output = nullptr;
     if (_wfreopen_s(&output, logPath.c_str(), L"w", stdout)) return 1;
     setvbuf(stdout, nullptr, _IONBF, 0);
+    std::printf("[radio-build] component=spatial version=%s buildId=%s builtUtc=%s\n",
+        RADIO_BUILD_VERSION, RADIO_BUILD_ID, RADIO_BUILD_UTC);
     if (argc >= 3 && std::string_view(argv[1]) == "--folder-test") {
         wchar_t wide[MAX_PATH]{};
         MultiByteToWideChar(CP_ACP, 0, argv[2], -1, wide, MAX_PATH);
