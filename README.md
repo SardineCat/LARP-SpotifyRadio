@@ -1,6 +1,6 @@
-# Spotify Radio v2.1.0-alpha.7
+# Spotify Radio v2.1.0-alpha.8
 
-> Development candidate on SardineCat's fork. [Alpha.7 portable location memory](docs/Release-v2.1.0-alpha.7.md) · [Alpha.6 lock compatibility notes](docs/Release-v2.1.0-alpha.6.md) · [Alpha.5 runner compatibility notes](docs/Release-v2.1.0-alpha.5.md) · [Alpha.4 performance and stability notes](docs/Release-v2.1.0-alpha.4.md). The stable release links below refer to upstream v2.0.1; this branch is not a published release.
+> Development candidate on SardineCat's fork. [Alpha.8 Sony touchpad compatibility](docs/Release-v2.1.0-alpha.8.md) · [Alpha.7 portable location memory](docs/Release-v2.1.0-alpha.7.md) · [Alpha.6 lock compatibility notes](docs/Release-v2.1.0-alpha.6.md) · [Alpha.5 runner compatibility notes](docs/Release-v2.1.0-alpha.5.md) · [Alpha.4 performance and stability notes](docs/Release-v2.1.0-alpha.4.md). The stable release links below refer to upstream v2.0.1; this branch is not a published release.
 
 [Runtime log version and build identification](docs/Runtime-Log-Identity.md)
 
@@ -55,7 +55,7 @@ See the [bilingual installation guide](INSTALL.txt) for routing, updates and res
 
 ## LARP More Better (experimental)
 
-Targeted at the published v0.8.0 and v0.8.1 universal and Zen 5 executables. Alpha.6 recognizes the fork’s documented TTAS lock detour when its precise entry pattern, executable SHA-256 and destination checks pass. Select the runner root containing `larp-launcher.exe` and `bin`, not the game resources directory. With ViceHook installed under the runner's `mods` directory, choose **LARP More Better**, **ViceHook**, then **Update** (or **Install**). The installer deploys the same ViceHook adapter as an ASI rather than a DLL. It recognizes both universal and Zen 5 executables and does not rewrite More Better's launcher settings. No additional installer is required.
+Targeted at the published v0.8.0 and v0.8.1 universal and Zen 5 executables. Alpha.6 recognizes the fork’s documented TTAS lock detour when its precise entry pattern, executable SHA-256 and destination checks pass. Select the runner root containing `larp-launcher.exe` and `bin`, not the game resources directory. With ViceHook installed under the runner's `mods` directory, choose **LARP More Better**, **ViceHook**, then **Update** (or **Install**). The installer deploys the same ViceHook adapter as an ASI rather than a DLL. It recognizes both universal and Zen 5 executables and does not rewrite More Better's launcher settings. No additional installer is required. Alpha.8 enables Sony radio swipe gestures for the exact verified More Better 0.8.0/0.8.1 executables without changing `lmb.toml`; the legacy LARP City / VODKA map-mode requirement and installer configuration remain unchanged.
 
 If the artwork is correct but the wheel still shows WKTT, turn the radio off and leave the vehicle, wait several seconds, then tune back in. The native registry must be idle for safe replacement. Export Diagnostics and supply `ViceHook.log` and the runner's play log if the problem persists. The station ABI and registry gates are unchanged; this compatibility profile has not yet been tested in-game on More Better. VISE's native `mods/plugins` layout is supported by setup but is also unverified in-game.
 
