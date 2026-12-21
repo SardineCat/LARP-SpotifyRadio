@@ -414,7 +414,7 @@ export async function runSetup(action, layout, game, {
         transaction.move(data.stage, file, hashText(data.content));
     };
     const launcher = layout.runner === 'more-better' && action !== 'uninstall'
-        ? {receipt: manifest?.touchpadLauncher, message: '\nMore Better: launcher settings left unchanged. Configure touchpad map mode in the runner if available.', verify() {}}
+        ? {receipt: manifest?.touchpadLauncher, message: '\nMore Better: launcher settings left unchanged. Sony radio swipes use map-only input on verified More Better 0.8.0/0.8.1 hosts.', verify() {}}
         : planLauncherTouchpad(action, root, manifest?.touchpadLauncher, transaction, preparations);
     const verifyCommit = () => { beforeCommit(); launcher.verify(); };
     let artworkMessage = '';
