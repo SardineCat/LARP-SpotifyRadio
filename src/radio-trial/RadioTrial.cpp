@@ -567,12 +567,25 @@ void trial() {
     wchar_t touchMode[16]{};
     const DWORD touchLength=GetEnvironmentVariableW(L"LARP_DS_TOUCHPAD",touchMode,16);
     const bool touchpadSwipes=controlsEnabled && GetPrivateProfileIntW(L"Controls",L"TouchpadSwipes",1,settingsFile.c_str())==1;
-    const bool swipesEnabled=touchpadSwipes && touchLength==3 && !_wcsicmp(touchMode,L"map");
+    // More Better 0.8.0/0.8.1 routes capacitive motion only to the active map;
+    // its map toggle is independent of Sony radio swipes. Verify the exact host
+    // rather than guessing from the adapter filename or the new environment flag.
+    const auto* moreBetterTouchHost=touchpadSwipes?more_better_lock::identifyHost():nullptr;
+    const auto sonyMode=controller_track::sonySwipeMode(touchpadSwipes,moreBetterTouchHost!=nullptr,
+        touchLength==3&&!_wcsicmp(touchMode,L"map"));
+    const bool swipesEnabled=sonyMode==controller_track::SonySwipeMode::MoreBetter ||
+        sonyMode==controller_track::SonySwipeMode::LegacyMap;
     const bool steamSwipes=touchpadSwipes && GetPrivateProfileIntW(L"Controls",L"SteamTouchpadSwipes",1,settingsFile.c_str())==1;
     const bool deckSwipes=touchpadSwipes && GetPrivateProfileIntW(L"Controls",L"SteamDeckTouchpadSwipes",1,settingsFile.c_str())==1;
     const unsigned configuredPad=GetPrivateProfileIntW(L"Controls",L"SteamTouchpadMode",0,settingsFile.c_str());
     const unsigned steamPadMode=configuredPad<=2?configuredPad:0;
-    if(swipesEnabled)logLine("[SpotifyControls] Sony swipe path enabled (map).");
+    if(sonyMode==controller_track::SonySwipeMode::MoreBetter) {
+        char line[160]{};
+        std::snprintf(line,sizeof(line),"[SpotifyControls] Sony swipe path enabled (verified More Better %s; map-only host routing).",
+            moreBetterTouchHost->label);
+        logLine(line);
+    } else if(sonyMode==controller_track::SonySwipeMode::LegacyMap)
+        logLine("[SpotifyControls] Sony swipe path enabled (map).");
     else if(touchpadSwipes) {
         logLine("[SpotifyControls] Sony swipe path disabled; requires LARP_DS_TOUCHPAD=map.");
         showNotification("Radio touchpad: map mode missing. Check launcher and restart game.");
@@ -883,7 +896,7 @@ void trial() {
                     (portableSelected && currentIndex==noStation);
             }
             // Do not send to a music session after a native station change.
-            // The launcher must disable native D-pad swipes before startup.
+            // Legacy runners require map mode; verified More Better has no D-pad swipe emulation.
             if(swipe&&!currentStation)logLine("[SpotifyControls] Swipe rejected: custom station no longer selected.");
             if (currentStation && personal_radio_input::foreground() &&
                 (radial?radialAllowed:swipe?allowSwipe:ownSelectorOpen())) {
