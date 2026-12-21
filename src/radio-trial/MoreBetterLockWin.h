@@ -8,7 +8,7 @@
 #pragma comment(lib, "bcrypt.lib")
 
 namespace more_better_lock {
-// Only called after encountering the precise LMB detour pattern. Cache the
+// Exact host identity for the LMB lock and touchpad routing checks. Cache the
 // result for this module instance; do not read the executable on every poll.
 inline const Release* identifyHost() {
     static const Release* result = []() -> const Release* {
