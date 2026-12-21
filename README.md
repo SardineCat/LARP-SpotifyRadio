@@ -1,6 +1,6 @@
-# Spotify Radio v2.1.0-alpha.6
+# Spotify Radio v2.1.0-alpha.7
 
-> Development candidate on SardineCat's fork. [Alpha.6 lock compatibility notes](docs/Release-v2.1.0-alpha.6.md) · [Alpha.5 runner compatibility notes](docs/Release-v2.1.0-alpha.5.md) · [Alpha.4 performance and stability notes](docs/Release-v2.1.0-alpha.4.md). The stable release links below refer to upstream v2.0.1; this branch is not a published release.
+> Development candidate on SardineCat's fork. [Alpha.7 portable location memory](docs/Release-v2.1.0-alpha.7.md) · [Alpha.6 lock compatibility notes](docs/Release-v2.1.0-alpha.6.md) · [Alpha.5 runner compatibility notes](docs/Release-v2.1.0-alpha.5.md) · [Alpha.4 performance and stability notes](docs/Release-v2.1.0-alpha.4.md). The stable release links below refer to upstream v2.0.1; this branch is not a published release.
 
 [Runtime log version and build identification](docs/Runtime-Log-Identity.md)
 
@@ -48,6 +48,8 @@ Volume Booster (0–200%), track popups and first-tune autoplay are available fo
 2. Select **LARP City / VODKA** or **LARP More Better** in the Game runner dropdown (automatic detection is also available), then select the runner folder and, if requested, the game folder. Choose ViceHook or VISE. Automatic detection is available when exactly one compatible loader is found.
 3. Choose **Install** or **Update** and configure the music source. To switch loaders later, select the other loader and choose **Change loader**. The installer deploys one adapter.
 4. Start the runner and tune to the station name associated with your source. To remove the mod later, close the runner and use **Uninstall**. The installer restores verified original resources when the last registered runner stops using them.
+
+The installer remembers the last successfully inspected runner selection and separate runner/game folders for LARP City / VODKA and LARP More Better. Portable installations on custom drives and folders work the same way: browse to each runner once, then switch profiles to recall its location. If a saved runner is unavailable, setup retains the path and waits for the user to reconnect the drive or browse to a new folder. Detect searches for the selected profile; Browse remains available for unusual runner layouts. Preferences are stored per Windows user in `%LOCALAPPDATA%\SpotifyRadio\installer-runners.json`; the previous single-path record is migrated on successful inspection. An installed mod's registered game location remains authoritative.
 
 See the [bilingual installation guide](INSTALL.txt) for routing, updates and restoration.
 

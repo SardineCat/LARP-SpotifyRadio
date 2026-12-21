@@ -293,13 +293,14 @@ sealed class Setup : Form
         refresh.Tick += async (sender, e) => { refresh.Stop(); await Inspect(false); };
         root.TextChanged += (sender, e) => {
             if (changing) return;
-            layout = null; manualGame = false; game.Clear(); ResetLoader(); UpdateButtons();
+            layout = null;
+            changing = true; game.Clear(); changing = false;
+            manualGame = false; ResetLoader(); lastPreview = null; UpdateButtons();
             refresh.Stop(); refresh.Start();
         };
         runnerProfile.SelectedIndexChanged += async (sender, e) => {
-            if (changing || busy || String.IsNullOrWhiteSpace(root.Text)) return;
-            layout = null; ResetLoader(); UpdateButtons();
-            await Inspect(false);
+            if (changing || busy) return;
+            await RestoreSelectedRunner();
         };
         game.TextChanged += (sender, e) => { if (!changing) manualGame = true; };
         Shown += async (sender, e) => await RestorePathsOrDetect();
@@ -910,10 +911,45 @@ sealed class Setup : Form
         public string Game { get; set; }
     }
 
+    sealed class RunnerPreferences
+    {
+        public int Version { get; set; }
+        public string LastSelection { get; set; }
+        public string LastProfile { get; set; }
+        public SavedPaths City { get; set; }
+        public SavedPaths MoreBetter { get; set; }
+
+        public SavedPaths ForProfile(string profile)
+        {
+            return profile == "city" ? City : profile == "more-better" ? MoreBetter : null;
+        }
+
+        public SavedPaths ForSelection(string selection)
+        {
+            return ForProfile(selection == "auto" ? LastProfile : selection);
+        }
+    }
+
     static string PathsFile()
     {
+        // Leave the old single-location file intact for older installers.
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                            "SpotifyRadio", "installer-paths.json");
+                            "SpotifyRadio", "installer-runners.json");
+    }
+
+    static string LegacyPathsFile()
+    {
+        return Path.Combine(Path.GetDirectoryName(PathsFile()), "installer-paths.json");
+    }
+
+    static bool IsProfile(string profile)
+    {
+        return profile == "city" || profile == "more-better";
+    }
+
+    static bool IsSelection(string selection)
+    {
+        return selection == "auto" || IsProfile(selection);
     }
 
     static bool IsAbsoluteFolder(string input)
@@ -929,26 +965,57 @@ sealed class Setup : Form
                File.Exists(Path.Combine(input,"data","ttdb","ui","ttdb_ui.ttpf")) ? Path.GetFullPath(input) : null;
     }
 
-    static SavedPaths ReadPaths(string filename)
+    // Keep syntactically valid paths even when a removable drive is offline.
+    // The filesystem is rechecked only when restoring or saving a selection.
+    static SavedPaths ReadStoredPaths(SavedPaths saved)
+    {
+        if (saved == null) return null;
+        try { if (!IsAbsoluteFolder(saved.Runner)) return null; }
+        catch (ArgumentException) { return null; } catch (IOException) { return null; }
+        catch (NotSupportedException) { return null; }
+        try { if (!IsAbsoluteFolder(saved.Game)) saved.Game = null; }
+        catch (ArgumentException) { saved.Game = null; } catch (IOException) { saved.Game = null; }
+        catch (NotSupportedException) { saved.Game = null; }
+        return saved;
+    }
+
+    static string ExistingGameFolder(string input)
+    {
+        try { return ValidGameFolder(input); }
+        catch (ArgumentException) {} catch (NotSupportedException) {}
+        catch (IOException) {} catch (UnauthorizedAccessException) {}
+        return null;
+    }
+
+    static T ReadPathFile<T>(string filename) where T : class
     {
         try {
             var info = new FileInfo(filename);
-            if (!info.Exists || info.Length > 16384) return null;
-            var saved = new JavaScriptSerializer().Deserialize<SavedPaths>(File.ReadAllText(filename));
-            if (saved == null || !IsAbsoluteFolder(saved.Runner)) return null;
-            saved.Runner = FindRoot(saved.Runner);
-            if (saved.Runner == null) return null;
-            try { saved.Game = ValidGameFolder(saved.Game); }
-            catch (ArgumentException) { saved.Game = null; }
-            catch (NotSupportedException) { saved.Game = null; }
-            catch (IOException) { saved.Game = null; }
-            return saved;
+            if (!info.Exists || info.Length > 65536) return null;
+            return new JavaScriptSerializer().Deserialize<T>(File.ReadAllText(filename));
         } catch (IOException) {} catch (UnauthorizedAccessException) {}
           catch (ArgumentException) {} catch (InvalidOperationException) {} catch (NotSupportedException) {}
         return null;
     }
 
-    static void WritePaths(string filename, SavedPaths paths)
+    static RunnerPreferences ReadPreferences(string filename)
+    {
+        var saved = ReadPathFile<RunnerPreferences>(filename);
+        if (saved == null || saved.Version != 1) return null;
+        saved.City = ReadStoredPaths(saved.City);
+        saved.MoreBetter = ReadStoredPaths(saved.MoreBetter);
+        if (!IsProfile(saved.LastProfile) || saved.ForProfile(saved.LastProfile) == null)
+            saved.LastProfile = saved.City != null ? "city" : saved.MoreBetter != null ? "more-better" : null;
+        if (!IsSelection(saved.LastSelection)) saved.LastSelection = "auto";
+        return saved;
+    }
+
+    static SavedPaths ReadLegacyPaths(string filename)
+    {
+        return ReadStoredPaths(ReadPathFile<SavedPaths>(filename));
+    }
+
+    static void WritePaths(string filename, object paths)
     {
         string directory = Path.GetDirectoryName(filename);
         Directory.CreateDirectory(directory);
@@ -960,32 +1027,99 @@ sealed class Setup : Form
         } finally { File.Delete(pending); }
     }
 
+    static void SaveProfilePaths(string filename, string selection, string profile, string runner, string selectedGame,
+                                 string legacyFilename = null)
+    {
+        if (!IsProfile(profile) || !IsSelection(selection) || (selection != "auto" && selection != profile)) return;
+        string verified = IsAbsoluteFolder(runner) ? FindRoot(runner) : null;
+        if (verified == null) return;
+        selectedGame = ExistingGameFolder(selectedGame);
+        var prefs = ReadPreferences(filename);
+        if (prefs == null) {
+            // Legacy records contain no profile. Only migrate a matching root
+            // once the engine has resolved its profile successfully.
+            var legacy = legacyFilename == null ? null : ReadLegacyPaths(legacyFilename);
+            if (selectedGame == null && legacy != null && Same(FindRoot(legacy.Runner), verified))
+                selectedGame = legacy.Game;
+            prefs = new RunnerPreferences {Version = 1};
+        }
+        var prior = prefs.ForProfile(profile);
+        if (prior != null && Same(prior.Runner, verified)) {
+            // A temporarily disconnected game drive must not erase its address.
+            if (selectedGame == null) selectedGame = prior.Game;
+            if (Same(prior.Game, selectedGame) && prefs.LastSelection == selection && prefs.LastProfile == profile) return;
+        }
+        var record = new SavedPaths {Runner = verified, Game = selectedGame};
+        if (profile == "city") prefs.City = record;
+        else prefs.MoreBetter = record;
+        prefs.LastSelection = selection;
+        prefs.LastProfile = profile;
+        WritePaths(filename, prefs);
+    }
+
     void RememberPaths()
     {
-        try {
-            string runner = FindRoot(root.Text.Trim());
-            if (runner == null) return;
-            string selectedGame = ValidGameFolder(game.Text.Trim());
-            var prior = ReadPaths(PathsFile());
-            if (prior != null && Same(prior.Runner,runner)) {
-                if (selectedGame == null) selectedGame = prior.Game;
-                if (Same(prior.Game,selectedGame)) return;
-            }
-            WritePaths(PathsFile(), new SavedPaths {Runner=runner,Game=selectedGame});
-        } catch (IOException) {} catch (UnauthorizedAccessException) {}
-          catch (ArgumentException) {} catch (NotSupportedException) {}
+        // Only a successfully inspected layout can assign a folder to a profile.
+        // Never write draft paths while the user is typing or switching profiles.
+        if (layout == null || !Same(layout.root, root.Text.Trim())) return;
+        try { SaveProfilePaths(PathsFile(), RequestedRunner(), layout.runnerProfile, layout.root, game.Text.Trim(), LegacyPathsFile()); }
+        catch (IOException) {} catch (UnauthorizedAccessException) {}
+        catch (ArgumentException) {} catch (NotSupportedException) {}
+    }
+
+    // Restore without invoking Detect: default-location discovery must not
+    // silently replace a portable path or select a different runner.
+    bool ApplySavedPaths(SavedPaths saved)
+    {
+        SetRoot(saved == null ? "" : saved.Runner);
+        details.Clear();
+        status.ForeColor = Warning;
+        if (saved == null) {
+            status.Text = T("No saved location for this runner. Choose its folder or use Detect.",
+                            "No hay una ubicación guardada para este runner. Elige su carpeta o usa Detectar.");
+            UpdateButtons();
+            return false;
+        }
+        string verified = FindRoot(saved.Runner);
+        if (verified == null) {
+            status.Text = T("Saved runner folder unavailable. Reconnect its drive and reopen setup, or browse to its new location.",
+                            "Carpeta guardada no disponible. Reconecta la unidad y abre el instalador de nuevo, o busca su nueva ubicación.");
+            UpdateButtons();
+            return false;
+        }
+        SetRoot(verified);
+        // Show the remembered game location even if its drive is offline.
+        // Installation still validates the actual game resources in the engine.
+        if (saved.Game != null) game.Text = saved.Game;
+        UpdateButtons();
+        return true;
+    }
+
+    async Task RestoreSelectedRunner()
+    {
+        var prefs = ReadPreferences(PathsFile());
+        if (ApplySavedPaths(prefs == null ? null : prefs.ForSelection(RequestedRunner())))
+            await Inspect(true);
     }
 
     async Task RestorePathsOrDetect()
     {
-        var saved = ReadPaths(PathsFile());
-        if (saved == null) {
-            await Detect();
+        var prefs = ReadPreferences(PathsFile());
+        if (prefs != null) {
+            changing = true;
+            runnerProfile.SelectedIndex = prefs.LastSelection == "city" ? 1 : prefs.LastSelection == "more-better" ? 2 : 0;
+            changing = false;
+            if (ApplySavedPaths(prefs.ForSelection(RequestedRunner()))) await Inspect(true);
             return;
         }
-        SetRoot(saved.Runner);
-        if (saved.Game != null) game.Text = saved.Game;
-        await Inspect(true);
+        // Migrate Alpha 6 and earlier's single-path record via the engine's
+        // normal automatic profile resolution (manifest first, then markers).
+        var legacy = ReadLegacyPaths(LegacyPathsFile());
+        if (legacy != null) {
+            if (ApplySavedPaths(legacy)) await Inspect(true);
+            return;
+        }
+        await Detect();
     }
 
     static string FindRoot(string input)
@@ -1053,13 +1187,29 @@ sealed class Setup : Form
         if (busy) return;
         Begin(T("Looking for runners…", "Buscando runners…"));
         try {
-            var found = await Task.Run((Func<string[]>)FindInstallations);
+            string selection = RequestedRunner();
+            var found = await Task.Run(() => {
+                var candidates = FindInstallations();
+                if (selection == "auto") return candidates;
+                var serializer = new JavaScriptSerializer();
+                var matches = new List<string>();
+                foreach (string candidate in candidates) {
+                    try {
+                        var detected = serializer.Deserialize<Layout>(engine.Run("status", candidate, null, null));
+                        if (detected != null && detected.runnerProfile == selection) matches.Add(candidate);
+                    } catch (InvalidOperationException) { /* Unrecognized; Browse remains available. */ }
+                      catch (IOException) {} catch (UnauthorizedAccessException) {}
+                      catch (ArgumentException) {}
+                }
+                return matches.ToArray();
+            });
             if (found.Length == 1) SetRoot(found[0]);
             else if (found.Length > 1) {
                 string chosen = ChooseInstallation(found);
-                if (chosen != null) SetRoot(chosen);
+                if (chosen == null) return;
+                SetRoot(chosen);
             } else {
-                status.Text = T("No runner was detected. Select its folder using Browse.", "No se detectó ningún runner. Selecciona su carpeta con Examinar.");
+                status.Text = T("No matching runner was detected. Select its folder using Browse.", "No se detectó ningún runner compatible. Selecciona su carpeta con Examinar.");
                 return;
             }
             await LoadLayout();
@@ -1139,10 +1289,15 @@ sealed class Setup : Form
         layout = new JavaScriptSerializer().Deserialize<Layout>(result);
         changing = true;
         root.Text = layout.root;
-        if (layout.installed || !manualGame) {
-            var saved = String.IsNullOrWhiteSpace(layout.game) ? ReadPaths(PathsFile()) : null;
+        if (layout.installed || layout.pending || !manualGame) {
+            var prefs = ReadPreferences(PathsFile());
+            var saved = prefs == null ? null : prefs.ForProfile(layout.runnerProfile);
             game.Text = layout.game ?? "";
-            if (saved != null && Same(saved.Runner,layout.root) && saved.Game != null) game.Text = saved.Game;
+            // Existing mod/recovery manifests are authoritative. For a fresh
+            // install, a remembered game-folder override belongs to this root only.
+            if (!layout.installed && !layout.pending && saved != null && Same(saved.Runner, layout.root)) {
+                if (saved.Game != null) game.Text = saved.Game;
+            }
         }
         changing = false;
         RememberPaths();
@@ -1394,6 +1549,90 @@ sealed class Setup : Form
         File.WriteAllBytes(filename, pe);
     }
 
+    static int TestPathMemory(Setup form, string fixture)
+    {
+        string city = Path.Combine(fixture, "Portable City");
+        string better = Path.Combine(fixture, "Más música");
+        string cityGame = Path.Combine(fixture, "Game A");
+        string betterGame = Path.Combine(fixture, "Game B");
+        string moved = Path.Combine(fixture, "Moved City");
+        string missing = Path.Combine(fixture, "Offline runner");
+        string file = Path.Combine(fixture, "installer-runners.json");
+        string legacy = Path.Combine(fixture, "installer-paths.json");
+        try {
+            foreach (string runner in new[]{city, better, moved}) {
+                Directory.CreateDirectory(Path.Combine(runner, "bin"));
+                File.WriteAllText(Path.Combine(runner, "bin", "larp.exe"), "");
+            }
+            foreach (string folder in new[]{cityGame, betterGame}) {
+                Directory.CreateDirectory(Path.Combine(folder, "data", "ttdb", "ui"));
+                File.WriteAllText(Path.Combine(folder, "data.rpf"), "fixture");
+                File.WriteAllText(Path.Combine(folder, "data", "ttdb", "ui", "ttdb_ui.ttpf"), "fixture");
+            }
+            // Simulate migration of the old single-record format after the engine
+            // resolves the proper profile. The legacy file remains unchanged.
+            WritePaths(legacy, new SavedPaths {Runner = better, Game = betterGame});
+            var old = ReadLegacyPaths(legacy);
+            if (old == null || !Same(old.Runner, better) || !Same(old.Game, betterGame)) return 23;
+            SaveProfilePaths(file, "auto", "more-better", old.Runner, old.Game, legacy);
+            var prefs = ReadPreferences(file);
+            if (prefs == null || prefs.LastSelection != "auto" || prefs.LastProfile != "more-better" ||
+                !Same(prefs.ForSelection("auto").Runner, better) || prefs.City != null) return 24;
+            SaveProfilePaths(file, "city", "city", Path.Combine(city, "bin"), cityGame);
+            prefs = ReadPreferences(file);
+            if (prefs.LastSelection != "city" || prefs.LastProfile != "city" ||
+                !Same(prefs.ForSelection("city").Runner, city) || !Same(prefs.City.Game, cityGame) ||
+                !Same(prefs.ForSelection("more-better").Runner, better) || !Same(prefs.MoreBetter.Game, betterGame)) return 25;
+            // Test form restoration without touching the real per-user file.
+            if (!form.ApplySavedPaths(prefs.City) || !Same(form.root.Text, city) || !Same(form.game.Text, cityGame) ||
+                !form.ApplySavedPaths(prefs.MoreBetter) || !Same(form.root.Text, better) || !Same(form.game.Text, betterGame)) return 31;
+            if (form.ApplySavedPaths(null) || form.root.Text != "" || form.game.Text != "" || form.layout != null) return 32;
+            SaveProfilePaths(file, "more-better", "more-better", better, betterGame);
+            prefs = ReadPreferences(file);
+            if (prefs.LastSelection != "more-better" || !Same(prefs.ForSelection("auto").Runner, better) ||
+                !Same(prefs.City.Runner, city)) return 33;
+            // An invalid root, wrong profile, or an offline drive must not
+            // replace a previously verified record.
+            SaveProfilePaths(file, "city", "city", missing, null);
+            SaveProfilePaths(file, "city", "more-better", city, cityGame);
+            Directory.Move(better, missing);
+            File.Delete(Path.Combine(betterGame, "data.rpf"));
+            prefs = ReadPreferences(file);
+            if (!Same(prefs.MoreBetter.Runner, better) || !Same(prefs.MoreBetter.Game, betterGame) ||
+                !Same(prefs.City.Runner, city) || prefs.LastSelection != "more-better" ||
+                form.ApplySavedPaths(prefs.MoreBetter) || !Same(form.root.Text, better) ||
+                form.game.Text != "" || form.layout != null || form.install.Enabled || form.update.Enabled) return 34;
+            Directory.Move(missing, better);
+            if (!form.ApplySavedPaths(prefs.MoreBetter) || !Same(form.game.Text, betterGame)) return 35;
+            SaveProfilePaths(file, "more-better", "more-better", better, null);
+            if (!Same(ReadPreferences(file).MoreBetter.Game, betterGame)) return 36;
+            // Browsing to a new portable root for one profile never copies the
+            // other profile's paths, nor the old game's path to the new root.
+            SaveProfilePaths(file, "city", "city", moved, null);
+            prefs = ReadPreferences(file);
+            if (!Same(prefs.City.Runner, moved) || prefs.City.Game != null ||
+                !Same(prefs.MoreBetter.Runner, better) || !Same(prefs.MoreBetter.Game, betterGame)) return 37;
+            SaveProfilePaths(file, "auto", "city", moved, cityGame);
+            prefs = ReadPreferences(file);
+            if (prefs.LastSelection != "auto" || prefs.LastProfile != "city" ||
+                !Same(prefs.ForSelection("auto").Game, cityGame) || !Same(ReadLegacyPaths(legacy).Runner, better)) return 38;
+            // Invalid JSON and unsupported schema versions fail without
+            // triggering an installation. An explicit selection has no fallback.
+            File.WriteAllText(file, "{bad JSON");
+            if (ReadPreferences(file) != null) return 39;
+            WritePaths(file, new RunnerPreferences {Version = 99});
+            if (ReadPreferences(file) != null) return 40;
+            File.Delete(file);
+            SaveProfilePaths(file, "auto", "more-better", better, null, legacy);
+            prefs = ReadPreferences(file);
+            if (!Same(prefs.MoreBetter.Game, betterGame)) return 41;
+            return 0;
+        } finally {
+            form.SetRoot("");
+            if (Directory.Exists(fixture)) Directory.Delete(fixture, true);
+        }
+    }
+
     static int SelfTest()
     {
         using (var driver = new Engine())
@@ -1403,28 +1642,19 @@ sealed class Setup : Form
             string vice = Path.Combine(mods, "ViceHook.dll"), vise = Path.Combine(bin, "vise_core.dll");
             string proxy = Path.Combine(bin, "xinput1_4.dll"), runner = Path.Combine(bin, "larp.exe");
             string registered = Path.Combine(bin, "SpotifyRadio-install.json"), renamed = Path.Combine(bin, "renamed-runner.exe");
-            string paths = Path.Combine(path,"installer-paths.json"), game = Path.Combine(path,"Mi juego");
-            string data = Path.Combine(game,"data"), ttdb = Path.Combine(data,"ttdb"), ui = Path.Combine(ttdb,"ui");
-            string artwork = Path.Combine(ui,"ttdb_ui.ttpf"), dataRpf = Path.Combine(game,"data.rpf");
+
             Directory.CreateDirectory(mods);
             try {
                 File.WriteAllText(runner, "");
                 if (form.runnerProfile.Items.Count != 3 || !Same(form.RequestedRunner(), "auto")) return 29;
+                form.changing = true;
                 form.runnerProfile.SelectedIndex = 2;
                 if (!Same(form.RequestedRunner(), "more-better")) return 30;
                 form.runnerProfile.SelectedIndex = 0;
+                form.changing = false;
                 if (!Same(FindRoot(mods), path) || !Same(FindRoot(bin), path)) return 11;
-                Directory.CreateDirectory(ui);
-                File.WriteAllText(dataRpf,"fixture");
-                File.WriteAllText(artwork,"fixture");
-                WritePaths(paths,new SavedPaths {Runner=path,Game=game});
-                var restored = ReadPaths(paths);
-                if (restored==null || !Same(restored.Runner,path) || !Same(restored.Game,game)) return 23;
-                File.Delete(artwork);
-                restored=ReadPaths(paths);
-                if (restored==null || restored.Game!=null) return 24;
-                WritePaths(paths,new SavedPaths {Runner=Path.Combine(path,"missing"),Game=game});
-                if (ReadPaths(paths)!=null) return 25;
+                int persistence = TestPathMemory(form, Path.Combine(path, "path-memory"));
+                if (persistence != 0) return persistence;
                 var serializer = new JavaScriptSerializer();
                 Action refresh = () => {
                     form.layout = serializer.Deserialize<Layout>(driver.Run("status", path, null, null));
@@ -1471,9 +1701,9 @@ sealed class Setup : Form
                         !form.confirm.Enabled || !form.verify.Enabled)) return 27;
                 }
             } finally {
-                foreach (string file in new[]{vice, vise, proxy, runner, registered, renamed, paths, artwork, dataRpf})
+                foreach (string file in new[]{vice, vise, proxy, runner, registered, renamed})
                     if (File.Exists(file)) File.Delete(file);
-                foreach (string directory in new[]{mods,bin,ui,ttdb,data,game})
+                foreach (string directory in new[]{mods,bin})
                     if (Directory.Exists(directory)) Directory.Delete(directory);
                 Directory.Delete(path);
             }
