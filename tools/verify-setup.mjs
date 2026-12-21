@@ -299,6 +299,74 @@ async function selectionAndMigration(fixture) {
     await runSetup('uninstall', installationLayout(fixture.vise), fixture.game, options);
 }
 
+async function runnerProfiles(fixture) {
+    const root = fixture.vice, mods = path.join(root, 'mods'), bin = path.join(root, 'bin');
+    fs.mkdirSync(bin);
+    const opts = await settings(fixture);
+    const city = () => installationLayout(root, 'city');
+    const more = () => installationLayout(root, 'more-better');
+    const original = path.join(mods, 'zSpotifyRadioTrial.dll');
+    const asi = path.join(mods, 'zSpotifyRadioTrial.asi');
+    assert.equal(installationLayout(root).runner, 'city');
+    assert.throws(() => installationLayout(root, 'unknown'), /Unknown runner profile/);
+    await runSetup('install', city(), fixture.game, opts);
+    // Simulate a legacy Alpha 4 manifest and a More Better 0.8.1 installation.
+    const receipt = city().manifest;
+    delete receipt.runnerProfile;
+    fs.writeFileSync(city().journal, JSON.stringify(receipt));
+    fs.writeFileSync(path.join(bin, 'larp-znver5.exe'), 'runner fixture');
+    fs.writeFileSync(path.join(root, 'larp-launcher.exe'), 'launcher fixture');
+    assert.equal(installationLayout(bin).runner, 'more-better');
+    const ini = path.join(mods, 'SpotifyRadio.ini');
+    fs.appendFileSync(ini, '\n; user preferences');
+    const settingsHash = await digest(ini);
+    const gameHash = await digest(path.join(fixture.game, 'data.rpf'));
+    fs.writeFileSync(path.join(bin, 'launch.ps1'), '# More Better launcher fixture');
+    const launcherHash = await digest(path.join(bin, 'launch.ps1'));
+    // Existing unmanaged ASI must not be overwritten.
+    fs.writeFileSync(asi, 'other file');
+    await assert.rejects(runSetup('update', more(), fixture.game, opts), /Another Spotify Radio adapter/);
+    fs.unlinkSync(asi);
+    await runSetup('update', more(), fixture.game, opts);
+    assert(!fs.existsSync(original));
+    assert.equal(await digest(asi), await digest(path.join(fixture.payload, 'mods', 'zSpotifyRadioTrial.dll')));
+    assert.equal(more().manifest.runnerProfile, 'more-better');
+    assert.equal(installationLayout(root).runner, 'more-better');
+    assert.equal(await digest(ini), settingsHash);
+    assert.equal(await digest(path.join(fixture.game, 'data.rpf')), gameHash);
+    assert.equal(await digest(path.join(bin, 'launch.ps1')), launcherHash);
+    assert(recoveryPolicy(more(), fixture.game, opts.resourceList).managed.includes(asi));
+    // Explicit profile can revert the adapter name without losing user settings.
+    fs.unlinkSync(path.join(bin, 'launch.ps1'));
+    await runSetup('update', city(), fixture.game, opts);
+    assert(!fs.existsSync(asi) && fs.existsSync(original));
+    assert.equal(await digest(ini), settingsHash);
+    assert.equal(installationLayout(root).runner, 'city');
+    await runSetup('update', more(), fixture.game, opts);
+    // Native VISE host must be discovered in mods, not via a proxy.
+    makeDll(path.join(mods, 'vise_core.dll'));
+    assert.equal(more().options.loaders.vise.mods, path.join(mods, 'plugins'));
+    assert.equal(more().options.loaders.vise.available, true);
+    await runSetup('update', more(), fixture.game, {...opts, requestedLoader:'vise'});
+    assert(!fs.existsSync(asi));
+    assert.equal(await digest(path.join(mods, 'plugins', 'SpotifyRadio.ini')), settingsHash);
+    assert(fs.existsSync(path.join(mods, 'plugins', 'SpotifyRadioVise.asi')));
+    await runSetup('update', more(), fixture.game, {...opts, requestedLoader:'vicehook'});
+    assert(fs.existsSync(asi));
+    assert.equal(await digest(ini), settingsHash);
+    await runSetup('uninstall', more(), fixture.game, opts);
+    assert(!fs.existsSync(asi));
+    assert.equal(await digest(ini), settingsHash);
+    for (const [name, sha] of opts.resourceList) assert.equal(await digest(path.join(fixture.game, name)), sha);
+    // A clean install also deploys only one adapter; no duplicate package binary.
+    fs.unlinkSync(path.join(mods, 'vise_core.dll'));
+    await runSetup('install', more(), fixture.game, opts);
+    assert(fs.existsSync(asi) && !fs.existsSync(original));
+    assert.equal(await digest(ini), settingsHash);
+    await runSetup('uninstall', more(), fixture.game, opts);
+    console.log('Runner profile fixtures passed: Alpha 4 migration, ASI deployment, VISE native layout, profile switching, settings, backup and uninstall.');
+}
+
 async function sourceArtwork(fixture) {
     const texture = path.join(fixture.game, resourceNames[1]);
     const stock = Buffer.alloc(0xc000, 0x73);
@@ -595,6 +663,7 @@ else {
         await assert.rejects(runSetup('install', legacyLayout, legacy.game, await settings(legacy)), /standalone YTMDesktop Spotify Radio variant/);
         assert.equal(fs.readFileSync(legacyBinary, 'utf8'), 'standalone YTMDesktop fixture');
         assert(!fs.existsSync(path.join(legacy.vice, 'mods', 'zSpotifyRadioTrial.dll')));
+        await runnerProfiles(await create(path.join(root, 'runner-profiles')));
         await test(await create(path.join(root, 'lifecycle')));
         await recoverySecurity(await create(path.join(root, 'recovery-security')));
         await artworkUpgrade(await create(path.join(root, 'artwork-upgrade')));

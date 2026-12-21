@@ -1,6 +1,6 @@
-# Spotify Radio v2.1.0-alpha.4
+# Spotify Radio v2.1.0-alpha.5
 
-> Development candidate on SardineCat's fork. [Alpha.4 performance and stability notes](docs/Release-v2.1.0-alpha.4.md). The stable release links below refer to upstream v2.0.1; this branch is not a published release.
+> Development candidate on SardineCat's fork. [Alpha.5 runner compatibility notes](docs/Release-v2.1.0-alpha.5.md) · [Alpha.4 performance and stability notes](docs/Release-v2.1.0-alpha.4.md). The stable release links below refer to upstream v2.0.1; this branch is not a published release.
 
 [Runtime log version and build identification](docs/Runtime-Log-Identity.md)
 
@@ -45,11 +45,17 @@ Volume Booster (0–200%), track popups and first-tune autoplay are available fo
 ## Install, update or remove
 
 1. Download and verify the ZIP from the [v2.0.1 release](https://github.com/alexguale0508/LARP-SpotifyRadio/releases/tag/v2.0.1). Close the runner and Spotify Radio helpers, then open `SpotifyRadioSetup.exe`.
-2. Select the runner folder and, if requested, the game folder. Choose ViceHook or VISE. Automatic detection is available when exactly one compatible loader is found.
+2. Select **LARP City / VODKA** or **LARP More Better** in the Game runner dropdown (automatic detection is also available), then select the runner folder and, if requested, the game folder. Choose ViceHook or VISE. Automatic detection is available when exactly one compatible loader is found.
 3. Choose **Install** or **Update** and configure the music source. To switch loaders later, select the other loader and choose **Change loader**. The installer deploys one adapter.
 4. Start the runner and tune to the station name associated with your source. To remove the mod later, close the runner and use **Uninstall**. The installer restores verified original resources when the last registered runner stops using them.
 
 See the [bilingual installation guide](INSTALL.txt) for routing, updates and restoration.
+
+## LARP More Better (experimental)
+
+Targeted at v0.8.1. Select the runner root containing `larp-launcher.exe` and `bin`, not the game resources directory. With ViceHook installed under the runner's `mods` directory, choose **LARP More Better**, **ViceHook**, then **Update** (or **Install**). The installer deploys the same ViceHook adapter as an ASI rather than a DLL. It recognizes both universal and Zen 5 executables and does not rewrite More Better's launcher settings. No additional installer is required.
+
+If the artwork is correct but the wheel still shows WKTT, turn the radio off and leave the vehicle, wait several seconds, then tune back in. The native registry must be idle for safe replacement. Export Diagnostics and supply `ViceHook.log` and the runner's play log if the problem persists. The station ABI and registry gates are unchanged; this compatibility profile has not yet been tested in-game on More Better. VISE's native `mods/plugins` layout is supported by setup but is also unverified in-game.
 
 ## Experimental controls and troubleshooting
 

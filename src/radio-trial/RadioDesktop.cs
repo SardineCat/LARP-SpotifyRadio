@@ -587,6 +587,11 @@ internal static class RadioDesktop {
     static bool MatchesViseLayout(string folder, string executable) {
         var install = new DirectoryInfo(folder);
         if (!File.Exists(Path.Combine(install.FullName, "SpotifyRadioVise.asi"))) return false;
+        // More Better's native loader hosts VISE in mods, with ASIs in mods/plugins.
+        if (RunnerIdentity.IsRunner(executable) && install.Parent != null &&
+            String.Equals(install.Name, "plugins", StringComparison.OrdinalIgnoreCase) &&
+            File.Exists(Path.Combine(install.Parent.FullName, "vise_core.dll")) &&
+            MatchesLarpLayout(install.Parent.FullName, executable)) return true;
         for (var parent = install.Parent; parent != null && install.FullName.Length - parent.FullName.Length < 180; parent = parent.Parent) {
             if (File.Exists(Path.Combine(parent.FullName, "vise_core.dll"))) {
                 string runner = Path.GetDirectoryName(Path.GetFullPath(executable));
@@ -619,6 +624,7 @@ internal static class RadioDesktop {
         string executable = Path.Combine(bin, "larp.exe");
         if (!MatchesLarpLayout(Path.Combine(root, "mods"), executable) ||
             !MatchesLarpLayout(Path.Combine(bin, "mods") + Path.DirectorySeparatorChar, executable) ||
+            !MatchesLarpLayout(Path.Combine(root, "mods"), Path.Combine(bin, "larp-znver5.exe")) ||
             !MatchesLarpLayout(Path.Combine(root, "mods"), Path.Combine(root, "larp.exe")) ||
             MatchesLarpLayout(Path.Combine(root, "other", "mods"), executable) ||
             MatchesLarpLayout(Path.Combine(bin, "mods"), Path.Combine(bin, "other.exe")) ||

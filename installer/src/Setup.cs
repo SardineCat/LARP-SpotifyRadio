@@ -65,7 +65,7 @@ sealed class Engine : IDisposable
         return Run(action, root, game, progress, null);
     }
 
-    public string Run(string action, string root, string game, Action<string> progress, string loader, bool allowRecoveredArtwork = false)
+    public string Run(string action, string root, string game, Action<string> progress, string loader, bool allowRecoveredArtwork = false, string runner = null)
     {
         Extract();
         string script = Path.Combine(directory, "engine", "Install.mjs");
@@ -73,7 +73,8 @@ sealed class Engine : IDisposable
             Quote(script) + " " + Quote(action) + " " + Quote(root) +
             (String.IsNullOrWhiteSpace(game) ? "" : " " + Quote(game)) +
             (String.IsNullOrWhiteSpace(loader) ? "" : " " + Quote("--loader=" + loader)) +
-            (allowRecoveredArtwork ? " --allow-recovered-artwork" : "")) {
+            (allowRecoveredArtwork ? " --allow-recovered-artwork" : "") +
+            (String.IsNullOrWhiteSpace(runner) ? "" : " " + Quote("--runner=" + runner))) {
             WorkingDirectory = Path.GetDirectoryName(script), UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
@@ -160,6 +161,7 @@ sealed class Layout
     public bool vise { get; set; }
     public bool pending { get; set; }
     public string loader { get; set; }
+    public string runnerProfile { get; set; }
     public bool installedLoaderAvailable { get; set; }
     public Dictionary<string, LoaderStatus> loaders { get; set; }
     public string sourceMode { get; set; }
@@ -237,7 +239,8 @@ sealed class Setup : Form
     readonly Engine engine = new Engine();
     readonly Bitmap stationArtwork = Brand.LoadArtwork();
     readonly ComboBox language = new ComboBox();
-    readonly ComboBox source = new ComboBox();
+    readonly ComboBox source = new ComboBox(), runnerProfile = new ComboBox();
+    readonly Label runnerProfileLabel = new Label();
     readonly CheckBox ytmAutoplay = new CheckBox(), ytmPopups = new CheckBox();
     readonly TrackBar ytmVolume = new TrackBar {Minimum = 0, Maximum = 200};
     readonly TextBox root = new TextBox(), game = new TextBox(), details = new TextBox();
@@ -272,12 +275,12 @@ sealed class Setup : Form
         using (var graphics = Graphics.FromHwnd(IntPtr.Zero)) pixelScale = graphics.DpiX / 96f;
         // These table rows are defined in code, so scale their fixed measurements once.
         var area = Screen.PrimaryScreen.WorkingArea;
-        var clientHeight = Math.Min(Pixels(795), area.Height - (Height - ClientSize.Height));
+        var clientHeight = Math.Min(Pixels(831), area.Height - (Height - ClientSize.Height));
         ClientSize = new Size(Pixels(840), clientHeight);
-        MinimumSize = new Size(Pixels(760), Math.Min(Pixels(740), area.Height));
-        if (clientHeight < Pixels(740)) {
+        MinimumSize = new Size(Pixels(760), Math.Min(Pixels(776), area.Height));
+        if (clientHeight < Pixels(776)) {
             AutoScroll = true;
-            AutoScrollMinSize = new Size(0, Pixels(740));
+            AutoScrollMinSize = new Size(0, Pixels(776));
         }
         BackColor = Background;
         ForeColor = Foreground;
@@ -292,6 +295,11 @@ sealed class Setup : Form
             if (changing) return;
             layout = null; manualGame = false; game.Clear(); ResetLoader(); UpdateButtons();
             refresh.Stop(); refresh.Start();
+        };
+        runnerProfile.SelectedIndexChanged += async (sender, e) => {
+            if (changing || busy || String.IsNullOrWhiteSpace(root.Text)) return;
+            layout = null; ResetLoader(); UpdateButtons();
+            await Inspect(false);
         };
         game.TextChanged += (sender, e) => { if (!changing) manualGame = true; };
         Shown += async (sender, e) => await RestorePathsOrDetect();
@@ -405,6 +413,18 @@ sealed class Setup : Form
         header.Controls.Add(language, 2, 0);
         Add(body, header, 72);
         Add(body, new BrandRule(), 3);
+        var runnerRow = Table(2);
+        runnerRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        runnerRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        runnerRow.Controls.Add(Caption(runnerProfileLabel, "", 11, Foreground), 0, 0);
+        runnerProfile.DropDownStyle = ComboBoxStyle.DropDownList;
+        runnerProfile.Width = Pixels(260);
+        runnerProfile.Anchor = AnchorStyles.Right;
+        runnerProfile.Items.AddRange(new object[]{"Automatic detection", "LARP City / VODKA", "LARP More Better"});
+        runnerProfile.SelectedIndex = 0;
+        StyleChoice(runnerProfile);
+        runnerRow.Controls.Add(runnerProfile, 1, 0);
+        Add(body, runnerRow, 36);
         Add(body, Caption(rootLabel, "", 11, Foreground), 27);
         foreach (var button in new[]{browse, browseGame, detect, update, uninstall, mixer, confirm, verify, setupAudio, diagnose}) Style(button, false);
         Style(install, true);
@@ -552,6 +572,12 @@ sealed class Setup : Form
         subtitle.Text = T("Installer  ·  v", "Instalador  ·  v") + Brand.Version;
         rootLabel.Text = T("Runner folder", "Carpeta del runner");
         root.AccessibleName = rootLabel.Text;
+        runnerProfileLabel.Text = T("Game runner", "Runner del juego");
+        runnerProfile.AccessibleName = runnerProfileLabel.Text;
+        bool priorChanging = changing;
+        changing = true;
+        runnerProfile.Items[0] = T("Automatic detection", "Detección automática");
+        changing = priorChanging;
         gameLabel.Text = T("Game folder  ·  optional if the runner already knows it", "Carpeta del juego  ·  opcional si el runner ya la conoce");
         game.AccessibleName = gameLabel.Text;
         browse.Text = browseGame.Text = T("Browse…", "Examinar…");
@@ -624,6 +650,11 @@ sealed class Setup : Form
         }
     }
 
+    string RequestedRunner()
+    {
+        return runnerProfile.SelectedIndex == 1 ? "city" : runnerProfile.SelectedIndex == 2 ? "more-better" : "auto";
+    }
+
     string RequestedLoader()
     {
         return loaderVice.Checked ? "vicehook" : loaderVise.Checked ? "vise" : "auto";
@@ -646,7 +677,7 @@ sealed class Setup : Form
     void UpdateButtons()
     {
         root.Enabled = browse.Enabled = detect.Enabled =
-            language.Enabled = mixer.Enabled = !busy;
+            language.Enabled = mixer.Enabled = runnerProfile.Enabled = !busy;
         game.Enabled = browseGame.Enabled = !busy && (layout == null || !layout.installed);
         bool ready = !busy && layout != null;
         bool legacyYtm = layout != null && layout.legacyYtm != null && layout.legacyYtm.Length > 0;
@@ -688,6 +719,7 @@ sealed class Setup : Form
         state.ForeColor = layout.viceHook || layout.vise ? Brand.Turquoise : Warning;
         state.Text = layout.installed ? T("Spotify Radio installed with ", "Spotify Radio instalado con ") + LoaderLabel(layout.loader)
             : T("Spotify Radio is not installed", "Spotify Radio sin instalar");
+        state.Text += layout.runnerProfile == "more-better" ? "  ·  LARP More Better" : "  ·  LARP City / VODKA";
         loaderDetails.Text = LoaderSummary("vicehook") + Environment.NewLine + LoaderSummary("vise");
         if (layout.pending) loaderNotice.Text = T("Recover the interrupted operation before choosing a loader.", "Recupera la operación interrumpida antes de elegir un cargador.");
         else if (legacyYtm) loaderNotice.Text = T("A standalone YTMDesktop Spotify Radio variant is installed. Remove it with its original installer before installing this unified edition.",
@@ -700,6 +732,8 @@ sealed class Setup : Form
             loaderNotice.Text = T("The registered loader is unavailable at its installed path.", "El cargador registrado no está disponible en su ruta instalada.");
         else if (!layout.viceHook && !layout.vise)
             loaderNotice.Text = T("No compatible loader found in this folder.", "No se encontró un cargador compatible en esta carpeta.");
+        else if (layout.runnerProfile == "more-better")
+            loaderNotice.Text = T("More Better compatibility is experimental. Use Diagnostics if WKTT remains.", "La compatibilidad con More Better es experimental. Usa Diagnosticar si sigue WKTT.");
         else loaderNotice.Text = "";
     }
 
@@ -989,7 +1023,7 @@ sealed class Setup : Form
     static string[] FindInstallations()
     {
         var candidates = new List<string>();
-        foreach (var process in Process.GetProcessesByName("larp"))
+        foreach (var process in Process.GetProcessesByName("larp").Concat(Process.GetProcessesByName("larp-znver5")))
             using (process) {
                 try { candidates.Add(Path.GetDirectoryName(process.MainModule.FileName)); }
                 catch (System.ComponentModel.Win32Exception) {} catch (InvalidOperationException) {}
@@ -1100,7 +1134,8 @@ sealed class Setup : Form
     {
         string selected = FindRoot(root.Text.Trim());
         if (selected == null) throw new InvalidOperationException("Runner executable was not found.");
-        string result = await Task.Run(() => engine.Run("status", selected, null, stage => {}));
+        string profile = RequestedRunner();
+        string result = await Task.Run(() => engine.Run("status", selected, null, stage => {}, null, false, profile));
         layout = new JavaScriptSerializer().Deserialize<Layout>(result);
         changing = true;
         root.Text = layout.root;
@@ -1129,13 +1164,14 @@ sealed class Setup : Form
             confirm.Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
         bool changesLoader = action == "install" || action == "update";
         if (changesLoader && SelectedLoader() == null) { UpdateButtons(); return; }
-        if (changesLoader && File.Exists(Path.Combine(layout.root, "bin", "launch.ps1")) &&
+        if (changesLoader && layout.runnerProfile != "more-better" && File.Exists(Path.Combine(layout.root, "bin", "launch.ps1")) &&
             MessageBox.Show(this, T(
                 "Setup automatically enables native Sony controller input alongside XInput and sets touchpad map mode in user.ps1 when supported, or in bin/launch.ps1 when safe. This preserves map gestures and disables gameplay swipe-to-D-pad emulation. Original settings are backed up and restored on uninstall when ownership can be verified. SDL3 is not installed or removed.",
                 "El instalador activa automáticamente la entrada nativa Sony junto con XInput y configura el modo mapa del panel táctil en user.ps1 cuando es compatible, o en bin/launch.ps1 cuando es seguro. Conserva los gestos del mapa y desactiva la emulación de la cruceta por gestos durante el juego. Se guardan los ajustes originales y se restauran al desinstalar cuando se puede verificar su propiedad. No se instala ni elimina SDL3."),
                 T("Controller compatibility", "Compatibilidad de mandos"),
                 MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
         string loaderArgument = changesLoader ? RequestedLoader() : null;
+        string profileArgument = changesLoader ? layout.runnerProfile : null;
         bool migrated = action == "update" && SelectedLoader() != layout.loader;
         string selected = layout.root;
         string gameFolder = action == "install" ? game.Text.Trim() : null;
@@ -1145,7 +1181,7 @@ sealed class Setup : Form
         if (action == "audio" || previewStarted) lastPreview = null;
         try {
             string result = await Task.Run(() => engine.Run(action, selected, gameFolder,
-                stage => BeginInvoke((Action)(() => ShowStage(stage))), loaderArgument, allowRecoveredArtwork));
+                stage => BeginInvoke((Action)(() => ShowStage(stage))), loaderArgument, allowRecoveredArtwork, profileArgument));
             if (action == "audio") {
                 previewStarted = true;
                 result += Environment.NewLine + await Task.Run(() => engine.Run(
@@ -1373,6 +1409,10 @@ sealed class Setup : Form
             Directory.CreateDirectory(mods);
             try {
                 File.WriteAllText(runner, "");
+                if (form.runnerProfile.Items.Count != 3 || !Same(form.RequestedRunner(), "auto")) return 29;
+                form.runnerProfile.SelectedIndex = 2;
+                if (!Same(form.RequestedRunner(), "more-better")) return 30;
+                form.runnerProfile.SelectedIndex = 0;
                 if (!Same(FindRoot(mods), path) || !Same(FindRoot(bin), path)) return 11;
                 Directory.CreateDirectory(ui);
                 File.WriteAllText(dataRpf,"fixture");

@@ -13,6 +13,8 @@ import { SetupTransaction, assertUnredirectedPaths, withLock, readJson, digest a
 
 const legacyPlugin = 'SpotifyRadioTrial.dll';
 const plugin = 'zSpotifyRadioTrial.dll';
+// Same compiled ViceHook adapter; .asi lets the fork's script host discover it.
+const moreBetterPlugin = 'zSpotifyRadioTrial.asi';
 const helpers = ['SpotifySpatialAudio.exe', 'SpotifyRadioMetadata.exe'];
 const visePlugin = 'SpotifyRadioVise.asi';
 const config = 'SpotifyRadio.ini';
@@ -94,7 +96,20 @@ const readGamePath = root => {
     const file = path.join(root, 'game-dir.txt');
     return exists(file) ? fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').trim() : '';
 };
-const nameFor = loader => loader === 'vise' ? visePlugin : plugin;
+const adapters = [legacyPlugin, plugin, moreBetterPlugin, visePlugin];
+const nameFor = (loader, runner) => loader === 'vise' ? visePlugin : runner === 'more-better' ? moreBetterPlugin : plugin;
+const runnerProfiles = ['city', 'more-better'];
+function runnerProfile(root, requested, manifest) {
+    assert(requested === undefined || requested === 'auto' || runnerProfiles.includes(requested), 'Unknown runner profile.');
+    assert(!manifest?.runnerProfile || runnerProfiles.includes(manifest.runnerProfile), 'Unknown runner profile in installation manifest.');
+    if (requested && requested !== 'auto') return requested;
+    if (manifest?.runnerProfile) return manifest.runnerProfile;
+    const bin = path.join(root, 'bin');
+    // Do not infer from a folder name: renamed/extracted releases are common.
+    return exists(path.join(bin, 'larp-znver5.exe')) ||
+        (exists(path.join(root, 'larp-launcher.exe')) && exists(path.join(root, 'lmb.toml')))
+        ? 'more-better' : 'city';
+}
 
 function windowsX64Dll(filename) {
     let handle;
@@ -136,26 +151,30 @@ function findLoader(locations, filename) {
     return first ?? {installed: false, available: false, reason: 'missing', mods: null};
 }
 
-function installations(root) {
+function installations(root, runner) {
     const bin = path.join(root, 'bin');
     const vice = [path.join(root, 'mods'), path.join(bin, 'mods')].map(mods => ({host: mods, mods}));
-    const vise = [path.join(bin, 'vise'), path.join(root, 'vise'), bin, root]
+    const cityVise = [path.join(bin, 'vise'), path.join(root, 'vise'), bin, root]
         .map((host, index) => ({host, mods: path.join(host, 'plugins'), proxy: index >= 2}));
+    // More Better natively scans root/mods and bin/mods, including the VISE core.
+    const moreBetterVise = vice.map(({host}) => ({host, mods: path.join(host, 'plugins')}));
+    const vise = runner === 'more-better' ? moreBetterVise : cityVise;
     return {loaders: {
         vicehook: findLoader(vice, 'ViceHook.dll'),
         vise: findLoader(vise, 'vise_core.dll'),
-    }, allowed: [...vice, ...vise].map(location => location.mods)};
+    }, allowed: [...vice, ...cityVise, ...moreBetterVise].map(location => location.mods), viseLocations: vise};
 }
 
-export function installationLayout(argument) {
+export function installationLayout(argument, requestedRunner) {
     const selected = fs.realpathSync(argument);
     const root = path.basename(selected).toLowerCase() === 'bin' ? path.dirname(selected) : selected;
-    const options = installations(root);
     const journals = ['', 'bin'].map(folder => path.join(root, folder, 'SpotifyRadio-install.json'));
     const found = [...new Set(journals)].filter(exists);
     assert(found.length <= 1, 'Multiple Spotify Radio installation manifests found.');
     const journal = found[0] ?? journals[0];
     const manifest = found.length ? readJson(journal) : null;
+    const runner = runnerProfile(root, requestedRunner, manifest);
+    const options = installations(root, runner);
     const available = Object.keys(options.loaders).filter(loader => options.loaders[loader].available);
     const loader = manifest ? manifest.loader ?? 'vicehook' : available.length === 1 ? available[0] : null;
     assert(!manifest || Object.hasOwn(options.loaders, loader), 'Unknown mod loader in the installation manifest.');
@@ -171,7 +190,7 @@ export function installationLayout(argument) {
     assert(!marker || (typeof pending === 'string' && path.isAbsolute(pending)), 'Invalid runner recovery marker.');
     const legacyYtm = [...new Set(options.allowed.flatMap(folder => legacyYtmFiles
         .filter(name => exists(path.join(folder, name))).map(name => path.join(folder, name))))];
-    return {root, options, mods: installedMods, journal, manifest, loader, available,
+    return {root, runner, options, mods: installedMods, journal, manifest, loader, available,
         viceHook: options.loaders.vicehook.available, vise: options.loaders.vise.available, pending, legacyYtm};
 }
 
@@ -191,11 +210,9 @@ function selectLoader(layout, requested) {
 function relativeMods(root, mods) { return path.relative(root, mods).split(path.sep).join('/'); }
 
 function loaderAvailableAt(layout, loader, mods) {
-    const {root} = layout;
     if (loader === 'vicehook') return findLoader([{host: mods, mods}], 'ViceHook.dll').available;
-    const host = path.dirname(mods);
-    const proxy = key(host) === key(root) || key(host) === key(path.join(root, 'bin'));
-    return findLoader([{host, mods, proxy}], 'vise_core.dll').available;
+    const location = layout.options.viseLocations.find(item => key(item.mods) === key(mods));
+    return Boolean(location && findLoader([location], 'vise_core.dll').available);
 }
 
 async function stageMigratedConfig(transaction, from, to, hashes, preparations, payload) {
@@ -231,7 +248,7 @@ function verifyLayout(layout) {
     const {root, mods, options} = layout;
     for (const folder of options.allowed) {
         if (key(folder) === key(mods) || !exists(folder)) continue;
-        for (const file of [legacyPlugin, plugin, visePlugin])
+        for (const file of adapters)
             assert(!exists(path.join(folder, file)), 'Another loader contains Spotify Radio: ' + folder);
     }
     assert(!exists(path.join(mods, 'SpotifyAudioRouteRecovery.ini')), 'Restore the pending media output route before continuing.');
@@ -249,7 +266,7 @@ export function recoveryPolicy(layout, game, resourceList = resources) {
     const managed = ['', 'bin'].map(folder => path.join(layout.root, folder, 'SpotifyRadio-install.json'));
     const inis = layout.options.allowed.map(folder => path.join(folder, config));
     managed.push(...layout.options.allowed.flatMap(folder =>
-        [legacyPlugin, plugin, visePlugin, config, ...helpers, ...logs].map(name => path.join(folder, name))));
+        [...adapters, config, ...helpers, ...logs].map(name => path.join(folder, name))));
     const launcher = launcherPaths(layout.root);
     const userLauncher=launcherPaths(layout.root,true);
     managed.push(launcher.file, launcher.backup,userLauncher.file,userLauncher.backup);
@@ -371,16 +388,20 @@ export async function runSetup(action, layout, game, {
             '. Close the runner and remove that variant with its original installer before installing the unified edition.');
     const destination = layout.options.loaders[loader];
     const sameLoader = Boolean(manifest && loader === layout.loader);
-    const targetMods = action === 'uninstall' || sameLoader ? mods : destination.mods;
+    const installedAvailable = sameLoader && loaderAvailableAt(layout, loader, mods);
+    const targetMods = action === 'uninstall' || installedAvailable ? mods : destination.mods;
     if (action !== 'uninstall') {
         assert(destination.available, 'Selected mod loader is unavailable (' + destination.reason + '): ' + loader);
-        assert(!sameLoader || loaderAvailableAt(layout, loader, mods), 'The registered mod loader is unavailable at its installed path: ' + mods);
+        assert(!sameLoader || installedAvailable || layout.runner === 'more-better', 'The registered mod loader is unavailable at its installed path: ' + mods);
     }
     const transaction = new SetupTransaction(root, game);
     const preparations = [];
     let finalize = () => {};
-    const pluginName = nameFor(loader);
-    const installedPlugin = manifest?.mods?.[legacyPlugin] ? legacyPlugin : nameFor(layout.loader);
+    const pluginName = nameFor(loader, layout.runner);
+    const recordedAdapters = adapters.filter(name => manifest?.mods?.[name]);
+    assert(!manifest || recordedAdapters.length === 1, 'Installation manifest must identify exactly one radio adapter.');
+    const installedPlugin = recordedAdapters[0];
+    assert(!manifest || (layout.loader === 'vise') === (installedPlugin === visePlugin), 'Installed radio adapter does not match the registered loader.');
     verifyLayout(manifest ? layout : {...layout, mods: targetMods});
     if (action === 'install') assert(!manifest, 'Spotify Radio is already installed here.');
     else assert(manifest, 'No managed Spotify Radio installation found.');
@@ -392,7 +413,9 @@ export async function runSetup(action, layout, game, {
         const data = await storeJson(transaction, file, value, preparations);
         transaction.move(data.stage, file, hashText(data.content));
     };
-    const launcher = planLauncherTouchpad(action, root, manifest?.touchpadLauncher, transaction, preparations);
+    const launcher = layout.runner === 'more-better' && action !== 'uninstall'
+        ? {receipt: manifest?.touchpadLauncher, message: '\nMore Better: launcher settings left unchanged. Configure touchpad map mode in the runner if available.', verify() {}}
+        : planLauncherTouchpad(action, root, manifest?.touchpadLauncher, transaction, preparations);
     const verifyCommit = () => { beforeCommit(); launcher.verify(); };
     let artworkMessage = '';
     const refreshArtwork = async resourceHashes => {
@@ -429,7 +452,7 @@ export async function runSetup(action, layout, game, {
                 assert(await hash(item.file) === item.original, 'Unsupported or modified game resource: ' + item.file);
             }
         }
-        for (const name of [legacyPlugin, plugin, visePlugin, ...helpers, ...logs])
+        for (const name of [...adapters, ...helpers, ...logs])
             assert(!exists(path.join(targetMods, name)), 'Previous Spotify Radio file in mods: ' + name);
         if (!exists(targetMods)) fs.mkdirSync(targetMods);
         const hashes = {};
@@ -447,7 +470,7 @@ export async function runSetup(action, layout, game, {
         }
         const queue = await stageBinaries(transaction, targetMods, [config, ...helpers, pluginName], payload, hashes, preparations);
         const appliedMode = artworkMode(shared?.artworkMode);
-        const state = {version: 2, loader, game, modsFolder: relativeMods(root, targetMods),
+        const state = {version: 2, loader, runnerProfile: layout.runner, game, modsFolder: relativeMods(root, targetMods),
             mods: hashes, patched, shared: true, artworkMode: appliedMode, touchpadLauncher: launcher.receipt};
         // Register staging paths before patching either large resource.
         const ownerStage = transaction.stage(sharedFile), runnerStage = transaction.stage(journal);
@@ -477,15 +500,15 @@ export async function runSetup(action, layout, game, {
     if (recoveringOwners) await verifyPatched(targets, patchedByRunner, false);
     const old = await verifiedFiles(mods, manifest, [installedPlugin, ...helpers], action);
     if (action === 'update') {
-        const migrating = !sameLoader;
-        const replaced = {...manifest, loader, modsFolder: relativeMods(root, targetMods), mods: {...manifest.mods}};
+        const migrating = key(mods) !== key(targetMods);
+        const replaced = {...manifest, loader, runnerProfile: layout.runner, modsFolder: relativeMods(root, targetMods), mods: {...manifest.mods}};
         replaced.touchpadLauncher = launcher.receipt;
         delete replaced.mods[installedPlugin];
-        for (const file of [legacyPlugin, plugin, visePlugin])
+        for (const file of adapters)
             if (file !== installedPlugin) assert(!exists(path.join(mods, file)), 'Another Spotify Radio adapter already exists: ' + file);
         if (migrating) {
             assert(nativeFolder(targetMods), 'Redirected destination mods folder: ' + targetMods);
-            for (const file of [...helpers, 'SpotifyAudioRouteRecovery.ini'])
+            for (const file of [...adapters, ...helpers, 'SpotifyAudioRouteRecovery.ini'])
                 assert(!exists(path.join(targetMods, file)), 'Destination already contains a Spotify Radio file: ' + file);
             if (!exists(targetMods)) fs.mkdirSync(targetMods);
         }
@@ -601,7 +624,7 @@ async function stageBinaries(transaction, mods, names, payload, hashes, preparat
     for (const name of names) {
         const file = path.join(mods, name);
         if (name === config && exists(file)) continue;
-        const source = path.join(payload, 'mods', name);
+        const source = path.join(payload, 'mods', name === moreBetterPlugin ? plugin : name);
         const stage = transaction.stage(file);
         hashes[name] = await hash(source);
         staged.push({stage, file, hash: hashes[name]});
@@ -845,11 +868,12 @@ async function main() {
     const args = process.argv.slice(2);
     const consent = '--allow-recovered-artwork';
     const allowRecoveredArtwork = args.includes(consent);
-    const [action, argument = '.', gameArg] = args.filter(arg => !arg.startsWith('--loader=') && arg !== consent);
+    const [action, argument = '.', gameArg] = args.filter(arg => !arg.startsWith('--loader=') && !arg.startsWith('--runner=') && arg !== consent);
+    const requestedRunner = args.find(arg => arg.startsWith('--runner='))?.slice('--runner='.length);
     const requestedLoader = args.find(arg => arg.startsWith('--loader='))?.slice('--loader='.length);
         assert(['install', 'update', 'uninstall', 'status', 'recover', 'audio', 'verify-audio', 'scan-audio', 'diagnose', 'folder', 'source', 'ytm-options'].includes(action),
-        'Usage: node Install.mjs install|update|uninstall|recover|status|audio|folder|source <runner folder> [folder or source mode] [--loader=auto|vicehook|vise]');
-    const layout = installationLayout(argument);
+        'Usage: node Install.mjs install|update|uninstall|recover|status|audio|folder|source <runner folder> [folder or source mode] [--loader=auto|vicehook|vise] [--runner=auto|city|more-better]');
+    const layout = installationLayout(argument, requestedRunner);
     const {root, mods, journal, manifest, loader, viceHook, vise, pending} = layout;
     if (action === 'status') {
         let sourceMode = 'app', musicFolder = null, ytmAutoplay = false, ytmPopups = false, ytmMasterVolume = 100;
@@ -881,8 +905,8 @@ async function main() {
                 }
             } catch { /* The mutation commands verify ownership under the game lock. */ }
         }
-        console.log(JSON.stringify({root, mods, loader, viceHook, vise, installed: Boolean(manifest), legacyYtm: layout.legacyYtm,
-            loaders: layout.options.loaders, installedLoaderAvailable: Boolean(manifest && loaderAvailableAt(layout, loader, mods)),
+        console.log(JSON.stringify({root, mods, loader, runnerProfile: layout.runner, installedRunnerProfile: manifest?.runnerProfile ?? null, viceHook, vise, installed: Boolean(manifest), legacyYtm: layout.legacyYtm,
+            loaders: layout.options.loaders, installedLoaderAvailable: Boolean(manifest && (loaderAvailableAt(layout, loader, mods) || (layout.runner === 'more-better' && layout.options.loaders[loader]?.available))),
             game: pending || manifest?.game || readGamePath(root),
             sourceMode, musicFolder, ytmAutoplay, ytmPopups, ytmMasterVolume,
             artworkMode: artworkMode(manifest?.artworkMode), artworkOwnershipIncomplete,
@@ -891,7 +915,7 @@ async function main() {
     }
     if (action === 'diagnose') {
         const {collectDiagnostics} = await audioTool();
-        console.log(JSON.stringify(collectDiagnostics(packageRoot, root, mods, journal), null, 2));
+        console.log(JSON.stringify(collectDiagnostics(packageRoot, root, mods, journal, layout.runner), null, 2));
         return;
     }
     if (action === 'scan-audio') {
@@ -911,7 +935,7 @@ async function main() {
     await withLock(root, async () => {
         if (await SetupTransaction.recover(root, null, recoveryPolicy(layout, null), reportRecoveredIniBackup))
             console.log('Recovered the previous runner transaction.');
-        const current = installationLayout(root);
+        const current = installationLayout(root, requestedRunner);
         const sourceChange = action === 'folder' || action === 'source';
         if (action === 'ytm-options') {
             await configureYtmOptions(current, gameArg);
@@ -968,7 +992,7 @@ async function main() {
             if (current.pending && exists(pendingFile(root))) fs.unlinkSync(pendingFile(root));
             if (action === 'recover') return;
             if (sourceChange) {
-                const layout = installationLayout(root);
+                const layout = installationLayout(root, requestedRunner);
                 const artwork = [];
                 const options = {allowRecoveredArtwork, reportArtwork: message => artwork.push(message)};
                 const selected = action === 'folder'
@@ -981,7 +1005,7 @@ async function main() {
                 return;
             }
             console.log('@stage:' + (action === 'uninstall' ? 'restore' : 'files'));
-            console.log(await runSetup(action, installationLayout(root), game, {requestedLoader, allowRecoveredArtwork}));
+            console.log(await runSetup(action, installationLayout(root, requestedRunner), game, {requestedLoader, allowRecoveredArtwork}));
         };
         if (game && key(root) !== key(game)) await withLock(game, operation);
         else await operation();

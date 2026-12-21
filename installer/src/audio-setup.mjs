@@ -25,7 +25,7 @@ function tail(file) {
 
 // The GUI supplies its compiled version and exact executable digest on export.
 // CLI diagnostics without a GUI build identity report null rather than a stale version.
-export function diagnosticReport({snapshot, spatial, metadata, viceHook, loader, installed, viceHookPresent}) {
+export function diagnosticReport({snapshot, spatial, metadata, viceHook, loader, installed, viceHookPresent, runnerProfile}) {
     const version = process.env.SPOTIFY_RADIO_SETUP_VERSION ?? '';
     const buildHash = process.env.SPOTIFY_RADIO_SETUP_SHA256 ?? '';
     const matches = (text, pattern) => [...text.matchAll(pattern)].length;
@@ -34,12 +34,24 @@ export function diagnosticReport({snapshot, spatial, metadata, viceHook, loader,
     const playback = [...spatial.matchAll(/^(?:Spotify|YTMDesktop|Apple Music|external player) WASAPI -> XAudio2: hr=([0-9a-f]{8}) capture=([0-9]{1,12}) output=([0-9]{1,12})(?= |\r?$)/gmi)].at(-1);
     const loaderErrors = [...loader.matchAll(/SpotifyRadioTrial[^\r\n]{0,100}(?:Windows error|code[=: ]+)\s*([0-9]{1,5})(?![0-9])/gi)]
         .slice(-12).map(result => Number(result[1]));
+    const runtime = viceHook + '\n' + loader;
+    const wait = [...runtime.matchAll(/\[RadioCompatibility\] Waiting registry: manager=(present|missing) total=(\d+) unlocked=(\d+) activeIndex=(\d+)/g)].at(-1);
     return {
         format: 'spotify-radio-setup-diagnostics/1',
         setup: /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version) ? version : null,
         setupBuildSha256: /^[0-9a-f]{64}$/.test(buildHash) ? buildHash : null,
         managedInstallation: installed,
         viceHookPresent,
+        compatibility: {
+            runner: ['city', 'more-better'].includes(runnerProfile) ? runnerProfile : null,
+            pluginStarted: /\[radio-build\] component=(?:vicehook|vise)/.test(runtime),
+            stationRegistered: /\[RadioTrial\] Replaced WKTT at runtime/.test(runtime),
+            signatureRejected: runtime.includes('Required build signatures or natives are unavailable.'),
+            registrationRejected: runtime.includes('Registration refused; no entry published.'),
+            slotMismatch: runtime.includes('WKTT slot mismatch:'),
+            waitingRegistry: wait ? {managerPresent: wait[1] === 'present', total: Number(wait[2]),
+                unlocked: Number(wait[3]), activeIndex: Number(wait[4])} : null,
+        },
         audio: {
             scanStatus: check ? Number(check[1]) : null,
             scanHresult: check ? check[2] : null,
@@ -81,14 +93,15 @@ export function diagnosticReport({snapshot, spatial, metadata, viceHook, loader,
     };
 }
 
-export function collectDiagnostics(packageRoot, larp, mods, journal) {
+export function collectDiagnostics(packageRoot, larp, mods, journal, runnerProfile) {
     const snapshot = runAudioCheck(packageRoot, mods, '--inventory');
     return diagnosticReport({
         snapshot: snapshot.stdout ?? '',
         spatial: tail(path.join(mods, 'SpotifySpatialAudio.log')),
         metadata: tail(path.join(mods, 'SpotifyRadioDesktop.log')),
         viceHook: tail(path.join(mods, 'ViceHook.log')),
-        loader: tail(path.join(larp, 'logs', 'play.log')),
+        loader: [path.join(larp, 'logs', 'play.log'), path.join(larp, 'data', 'logs', 'play.log')].map(tail).join('\n'),
+        runnerProfile,
         installed: fs.existsSync(journal),
         viceHookPresent: fs.existsSync(path.join(mods, 'ViceHook.dll')),
     });

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
 #include <intrin.h>
 #include <thread>
 
@@ -99,7 +100,7 @@ bool matches(uintptr_t address, const uint8_t (&wanted)[N]) {
 #include "MetadataPreview.h"
 #include "NativeMetadata.h"
 
-bool supported(uintptr_t base) {
+bool supported(uintptr_t base, bool report = false) {
     constexpr uint8_t count[]{0x48,0x8b,0x05,0x61,0x4a,0xf5,0x05,0x8b,0x80,0x64,0x09,0,0,0xc3};
     constexpr uint8_t lookup[]{0x39,0x91,0x40,0x08,0,0,0x76,0x08,0x89,0xd0,0x48,0x8b,0x44,0xc1,0x40,0xc3,0x31,0xc0,0xc3};
     constexpr uint8_t allocate[]{0xba,0x10,0,0,0,0xe9,0x36,0x50,0xe0,0xff};
@@ -108,13 +109,33 @@ bool supported(uintptr_t base) {
     constexpr uint8_t append[]{0x48,0x63,0x87,0x40,0x08,0,0,0x8d,0x48,0x01,0x89,0x8f,0x40,0x08,0,0,0x4c,0x89,0x64,0xc7,0x40};
     constexpr uint8_t enter[]{0x41,0x57,0x41,0x56,0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x28,0x8b,0x69,0x1c,0x48};
     constexpr uint8_t leave[]{0x48,0x8b,0x01,0xff,0x49,0x10,0x75,0x2a,0x49,0xb8,0,0,0,0,0xff,0xff};
-    return base && getGameVersion() == xboxBuild &&
-        matches(base + 0x4c08390, count) && matches(base + 0x5335960, lookup) &&
-        matches(base + stationAllocator, allocate) && matches(base + stationConstructor, construct) &&
-        matches(base + stationInitializer, initialize) && matches(base + 0x19843c9, append) &&
-        matches(base + enterLockCode, enter) && matches(base + leaveLockCode, leave) &&
-        nativeExists(countNative) && nativeExists(indexNative) && nativeExists(nameNative) &&
-        nativeExists(retuningNative) && nativeExists(pedNative) && nativeExists(seatedNative);
+    if (!base || getGameVersion() != xboxBuild) {
+        if (report) {
+            char line[160]{};
+            std::snprintf(line, sizeof(line), "[RadioCompatibility] Title image=%s gameVersion=%u expected=%u.",
+                          base ? "present" : "missing", getGameVersion(), xboxBuild);
+            logLine(line);
+        }
+        return false;
+    }
+    const auto gate = [report](bool passed, const char* label) {
+        if (!passed && report) {
+            char line[128]{};
+            std::snprintf(line, sizeof(line), "[RadioCompatibility] Required check failed: %s.", label);
+            logLine(line);
+        }
+        return passed;
+    };
+    return gate(matches(base + 0x4c08390, count), "station count signature") &&
+        gate(matches(base + 0x5335960, lookup), "station lookup signature") &&
+        gate(matches(base + stationAllocator, allocate), "station allocator signature") &&
+        gate(matches(base + stationConstructor, construct), "station constructor signature") &&
+        gate(matches(base + stationInitializer, initialize), "station initializer signature") &&
+        gate(matches(base + 0x19843c9, append), "registry append signature") &&
+        gate(matches(base + enterLockCode, enter), "radio lock enter signature") &&
+        gate(matches(base + leaveLockCode, leave), "radio lock leave signature") &&
+        gate(nativeExists(countNative) && nativeExists(indexNative) && nativeExists(nameNative), "station natives") &&
+        gate(nativeExists(retuningNative) && nativeExists(pedNative) && nativeExists(seatedNative), "receiver natives");
 }
 
 #include "PauseSignal.h"
@@ -224,7 +245,13 @@ bool replaceWktt(uintptr_t base, uintptr_t manager) {
             }
         }
     }
-    if (!templateAddress || order != 22000) return false;
+    if (!templateAddress || order != 22000) {
+        char detail[128]{};
+        std::snprintf(detail, sizeof(detail), "[RadioCompatibility] Registry template=%s WKTT order=%u expected=22000.",
+                      templateAddress ? "present" : "missing", order);
+        logLine(detail);
+        return false;
+    }
 
     // Keep our descriptor alive until process exit, including after script reload.
     void* metadata = VirtualAlloc(nullptr, descriptor.size(), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
@@ -412,18 +439,39 @@ void trial() {
                                                : "[RadioSpatial] A dialogue or cinematic signal is unavailable.");
 
     logLine("[RadioTrial] Armed. Waiting for the original registry and no active station.");
+    ULONGLONG nextRegistryReport = GetTickCount64() + 10000;
     while (!radioStopping.load()) {
         uintptr_t manager = 0;
-        uint32_t total = 0;
-        if (read(base + managerGlobal, manager) && manager &&
-            read(manager + tableCountOffset, total) && total == stockCount &&
-            call(countNative) == stockUnlocked && call(indexNative) == noStation) {
-            if (selectedName(spotifyIndex) != spotifyKey || !replaceWktt(base, manager)) {
+        uint32_t total = 0, unlocked = UINT32_MAX, index = UINT32_MAX;
+        const bool ready = read(base + managerGlobal, manager) && manager &&
+            read(manager + tableCountOffset, total) && total == stockCount;
+        if (ready) {
+            unlocked = call(countNative);
+            if (unlocked == stockUnlocked) index = call(indexNative);
+        }
+        if (ready && unlocked == stockUnlocked && index == noStation) {
+            const uint32_t slotKey = selectedName(spotifyIndex);
+            if (slotKey != spotifyKey) {
+                char detail[128]{};
+                std::snprintf(detail, sizeof(detail), "[RadioCompatibility] WKTT slot mismatch: index=%u key=%08x expected=%08x.",
+                              spotifyIndex, slotKey, spotifyKey);
+                logLine(detail);
+            }
+            if (slotKey != spotifyKey || !replaceWktt(base, manager)) {
                 logLine("[RadioTrial] Registration refused; no entry published.");
                 return;
             }
             stationInstalled = true;
             break;
+        }
+        const auto now = GetTickCount64();
+        if (now >= nextRegistryReport) {
+            char detail[192]{};
+            std::snprintf(detail, sizeof(detail),
+                "[RadioCompatibility] Waiting registry: manager=%s total=%u unlocked=%u activeIndex=%u (need %u/%u/%u).",
+                manager ? "present" : "missing", total, unlocked, index, stockCount, stockUnlocked, noStation);
+            logLine(detail);
+            nextRegistryReport = now + 10000;
         }
         scriptWait(250);
     }
@@ -860,11 +908,33 @@ void runRadio(HMODULE module) {
     logLine("[radio-build] component=vicehook version=" RADIO_BUILD_VERSION " buildId=" RADIO_BUILD_ID " builtUtc=" RADIO_BUILD_UTC);
 #endif
     const DWORD pid = GetCurrentProcessId();
-    const auto base = reinterpret_cast<uintptr_t>(getGameBase());
-    if (!supported(base) || !vehicle_position::available() || !receiverSupported(base)) {
+    wchar_t modulePath[MAX_PATH]{};
+    const auto length = GetModuleFileNameW(module, modulePath, MAX_PATH);
+    const wchar_t* filename = length && length < MAX_PATH ? std::wcsrchr(modulePath, L'\\') : nullptr;
+    const bool moreBetter = filename && _wcsicmp(filename + 1, L"zSpotifyRadioTrial.asi") == 0;
+    logLine(moreBetter ? "[RadioCompatibility] Runner profile=more-better (ViceHook ASI)."
+                       : "[RadioCompatibility] Runner profile=standard adapter.");
+    auto base = reinterpret_cast<uintptr_t>(getGameBase());
+    // A late-loaded host may expose the title image before all natives are ready.
+    // Retry only the original read-only gates; never relax them or patch a live station.
+    if (moreBetter) {
+        const auto deadline = GetTickCount64() + 30000;
+        while (!radioStopping.load() && GetTickCount64() < deadline &&
+               (!supported(base) || !vehicle_position::available() || !receiverSupported(base))) {
+            scriptWait(250);
+            base = reinterpret_cast<uintptr_t>(getGameBase());
+        }
+    }
+    if (!supported(base, true)) {
         logLine("[SpotifyRadio] Required build signatures or natives are unavailable.");
         return;
     }
+    if (!vehicle_position::available() || !receiverSupported(base)) {
+        logLine("[RadioCompatibility] Vehicle natives or receiver signatures unavailable.");
+        logLine("[SpotifyRadio] Required build signatures or natives are unavailable.");
+        return;
+    }
+    if (radioStopping.load()) return;
     const HANDLE claim = claimRadioProcess();
     if (!claim) {
         logLine("[SpotifyRadio] The radio could not claim this process.");
