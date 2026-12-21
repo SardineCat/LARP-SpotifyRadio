@@ -1,4 +1,5 @@
 #include "../src/radio-trial/MoreBetterLock.h"
+#include "../src/radio-trial/SonyTouch.h"
 #include <cassert>
 #include <cstdio>
 
@@ -26,5 +27,19 @@ int main() {
         assert(!knownRelease(release.bytes + 1, release.sha256));
         assert(!knownRelease(release.bytes, "unverified"));
     }
-    std::puts("More Better lock signature, relay and release identity checks passed.");
+    using controller_track::sonySwipeMode;
+    using Mode=controller_track::SonySwipeMode;
+    // Legacy runner still requires explicit map mode. No unknown-host bypass.
+    for (bool map : {false,true}) {
+        assert(sonySwipeMode(false,false,map)==Mode::Disabled);
+        assert(sonySwipeMode(false,true,map)==Mode::Disabled);
+        assert(sonySwipeMode(true,false,map)==(map?Mode::LegacyMap:Mode::RequiresMap));
+        assert(sonySwipeMode(true,true,map)==Mode::MoreBetter);
+    }
+    // All four verified releases qualify; invalid size/hash never does.
+    for (const auto& release : releases) {
+        assert(sonySwipeMode(true,knownRelease(release.bytes,release.sha256)!=nullptr,false)==Mode::MoreBetter);
+        assert(sonySwipeMode(true,knownRelease(release.bytes,"unverified")!=nullptr,false)==Mode::RequiresMap);
+    }
+    std::puts("More Better lock signature, relay, release identity and Sony swipe routing checks passed.");
 }
