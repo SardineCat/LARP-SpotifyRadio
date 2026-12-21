@@ -1,0 +1,42 @@
+name: Alpha 8 Windows installer
+on:
+  push:
+    branches:
+      - development/2.1.0-alpha.8
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: spotify-radio-alpha8-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run Windows installer self-tests
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\installer\Build.ps1
+          if (!(Test-Path -LiteralPath 'installer/dist/SpotifyRadioSetup.exe' -PathType Leaf)) { throw 'Installer missing' }
+          if (!(Select-String -LiteralPath 'build/RadioBuildIdentity.h' -Pattern 'RADIO_BUILD_VERSION "2.1.0-alpha.8"' -SimpleMatch)) {
+              throw 'Unexpected build version.'
+          }
+      - name: Prepare verified installer artifact
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Copy-Item 'installer/dist/SpotifyRadioSetup.exe' 'dist/SpotifyRadioSetup.exe'
+          $hash = (Get-FileHash -LiteralPath 'dist/SpotifyRadioSetup.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  SpotifyRadioSetup.exe" | Set-Content -LiteralPath 'dist/SHA256SUMS.txt' -Encoding ascii
+          Copy-Item 'build/RadioBuildIdentity.h' 'dist/RadioBuildIdentity.h'
+          Copy-Item 'docs/Release-v2.1.0-alpha.8.md' 'dist/Release-v2.1.0-alpha.8.md'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SpotifyRadio-2.1.0-alpha.8-Windows-Installer
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
