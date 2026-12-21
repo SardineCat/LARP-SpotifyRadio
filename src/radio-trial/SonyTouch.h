@@ -6,6 +6,13 @@
 #include <cstdlib>
 #include <array>
 namespace controller_track {
+// Known More Better 0.8.0/0.8.1 treats finger motion as map-only input;
+// stock runners need explicit map mode to avoid native D-pad swipe emulation.
+enum class SonySwipeMode { Disabled, RequiresMap, LegacyMap, MoreBetter };
+constexpr SonySwipeMode sonySwipeMode(bool enabled, bool verifiedMoreBetter, bool legacyMap) {
+    return !enabled ? SonySwipeMode::Disabled : verifiedMoreBetter ? SonySwipeMode::MoreBetter :
+        legacyMap ? SonySwipeMode::LegacyMap : SonySwipeMode::RequiresMap;
+}
 inline bool sonyTouchProduct(unsigned vid,unsigned pid){
     return vid==0x054c&&(pid==0x05c4||pid==0x09cc||pid==0x0ce6||pid==0x0df2);
 }
