@@ -34,6 +34,7 @@ RADIO_IMPORT void showNotification(const char*);
 #include "../spatial-radio/RadioLifetime.h"
 #include "DesktopBridge.h"
 #include "RadioClaim.h"
+#include "MoreBetterLockWin.h"
 #include "../spatial-radio/VehiclePosition.h"
 #include "../spatial-radio/SpatialSettings.h"
 #include "PortableUi.h"
@@ -126,13 +127,48 @@ bool supported(uintptr_t base, bool report = false) {
         }
         return passed;
     };
+    // All unrelated station/receiver checks stay strict. LMB's published
+    // TTAS replacement acquires the same recursive lock; call its existing
+    // entry (never undo the hook or call the displaced code).
+    const auto lockEnter = [base, report, &enter] {
+        if (matches(base + enterLockCode, enter)) return true;
+        const auto status = more_better_lock::verify(base + enterLockCode);
+        if (report) {
+            if (status == more_better_lock::Status::Verified) {
+                char line[160]{};
+                std::snprintf(line, sizeof(line), "[RadioCompatibility] Accepted verified More Better TTAS lock (%s).",
+                              more_better_lock::identifyHost()->label);
+                logLine(line);
+            } else if (status == more_better_lock::Status::UnknownHost) {
+                logLine("[RadioCompatibility] TTAS-style entry found, but runner executable SHA-256 is not a supported release.");
+            } else if (status == more_better_lock::Status::InvalidTarget) {
+                logLine("[RadioCompatibility] TTAS-style entry found, but jump target is not verified runner code.");
+            } else {
+                uint8_t entryBytes[16]{};
+                if (read(base + enterLockCode, entryBytes)) {
+                    char line[160]{};
+                    std::snprintf(line, sizeof(line), "[RadioCompatibility] Unrecognized lock entry: %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x.",
+                        static_cast<unsigned>(entryBytes[0]), static_cast<unsigned>(entryBytes[1]),
+                        static_cast<unsigned>(entryBytes[2]), static_cast<unsigned>(entryBytes[3]),
+                        static_cast<unsigned>(entryBytes[4]), static_cast<unsigned>(entryBytes[5]),
+                        static_cast<unsigned>(entryBytes[6]), static_cast<unsigned>(entryBytes[7]),
+                        static_cast<unsigned>(entryBytes[8]), static_cast<unsigned>(entryBytes[9]),
+                        static_cast<unsigned>(entryBytes[10]), static_cast<unsigned>(entryBytes[11]),
+                        static_cast<unsigned>(entryBytes[12]), static_cast<unsigned>(entryBytes[13]),
+                        static_cast<unsigned>(entryBytes[14]), static_cast<unsigned>(entryBytes[15]));
+                    logLine(line);
+                }
+            }
+        }
+        return status == more_better_lock::Status::Verified;
+    };
     return gate(matches(base + 0x4c08390, count), "station count signature") &&
         gate(matches(base + 0x5335960, lookup), "station lookup signature") &&
         gate(matches(base + stationAllocator, allocate), "station allocator signature") &&
         gate(matches(base + stationConstructor, construct), "station constructor signature") &&
         gate(matches(base + stationInitializer, initialize), "station initializer signature") &&
         gate(matches(base + 0x19843c9, append), "registry append signature") &&
-        gate(matches(base + enterLockCode, enter), "radio lock enter signature") &&
+        gate(lockEnter(), "radio lock enter signature") &&
         gate(matches(base + leaveLockCode, leave), "radio lock leave signature") &&
         gate(nativeExists(countNative) && nativeExists(indexNative) && nativeExists(nameNative), "station natives") &&
         gate(nativeExists(retuningNative) && nativeExists(pedNative) && nativeExists(seatedNative), "receiver natives");
@@ -908,6 +944,13 @@ void runRadio(HMODULE module) {
     logLine("[radio-build] component=vicehook version=" RADIO_BUILD_VERSION " buildId=" RADIO_BUILD_ID " builtUtc=" RADIO_BUILD_UTC);
 #endif
     const DWORD pid = GetCurrentProcessId();
+    // ViceHook and More Better can both discover the same ASI. Claim before
+    // readiness checks so only one callback may initialize or wait.
+    const HANDLE claim = claimRadioProcess();
+    if (!claim) {
+        logLine("[RadioCompatibility] Duplicate radio callback ignored (process already claimed).");
+        return;
+    }
     wchar_t modulePath[MAX_PATH]{};
     const auto length = GetModuleFileNameW(module, modulePath, MAX_PATH);
     const wchar_t* filename = length && length < MAX_PATH ? std::wcsrchr(modulePath, L'\\') : nullptr;
@@ -916,7 +959,7 @@ void runRadio(HMODULE module) {
                        : "[RadioCompatibility] Runner profile=standard adapter.");
     auto base = reinterpret_cast<uintptr_t>(getGameBase());
     // A late-loaded host may expose the title image before all natives are ready.
-    // Retry only the original read-only gates; never relax them or patch a live station.
+    // Retry only read-only gates; never patch a live station.
     if (moreBetter) {
         const auto deadline = GetTickCount64() + 30000;
         while (!radioStopping.load() && GetTickCount64() < deadline &&
@@ -927,19 +970,16 @@ void runRadio(HMODULE module) {
     }
     if (!supported(base, true)) {
         logLine("[SpotifyRadio] Required build signatures or natives are unavailable.");
+        CloseHandle(claim);
         return;
     }
     if (!vehicle_position::available() || !receiverSupported(base)) {
         logLine("[RadioCompatibility] Vehicle natives or receiver signatures unavailable.");
         logLine("[SpotifyRadio] Required build signatures or natives are unavailable.");
+        CloseHandle(claim);
         return;
     }
-    if (radioStopping.load()) return;
-    const HANDLE claim = claimRadioProcess();
-    if (!claim) {
-        logLine("[SpotifyRadio] The radio could not claim this process.");
-        return;
-    }
+    if (radioStopping.load()) { CloseHandle(claim); return; }
     radioModule = module;
     HMODULE pinned = nullptr;
     // The stock registry and verified UI hooks retain references for the game session.

@@ -33,6 +33,8 @@ cl /nologo /W4 /EHsc /std:c++17 /O2 /MT "%SOURCES%\spatial-radio\SpatialAudio.cp
 "%DOTNETFX%\csc.exe" /nologo /warnaserror /target:winexe /optimize+ /platform:x64 /out:mods\SpotifyRadioMetadata.exe "/win32icon:..\assets\SpotifyRadio.ico" "/resource:..\assets\SpotifyRadio.png,SpotifyRadio.BrandArtwork" "/r:%WINMD%" "/r:%DOTNETFX%\System.Runtime.dll" "/r:%DOTNETFX%\System.Runtime.WindowsRuntime.dll" "/r:%DOTNETFX%\System.Runtime.InteropServices.WindowsRuntime.dll" /r:System.Windows.Forms.dll /r:System.Drawing.dll "%SOURCES%\radio-trial\MediaCard.cs" "%SOURCES%\radio-trial\RadioDesktop.cs" "%SOURCES%\common\RunnerIdentity.cs" "%SOURCES%\common\Brand.cs" "%CD%\RadioBuildIdentity.cs" || exit /b 1
 copy /y "..\config\SpotifyRadio.ini" "mods\SpotifyRadio.ini" >nul || exit /b 1
 cl /nologo /EHsc /std:c++17 /O2 /MT "..\tools\verify-vise.cpp" /link /OUT:verify-vise.exe || exit /b 1
+cl /nologo /W4 /EHsc /std:c++17 /O2 /MT "..\tools\verify-more-better-lock.cpp" /link /OUT:verify-more-better-lock.exe || exit /b 1
+verify-more-better-lock.exe || exit /b 1
 verify-vise.exe || exit /b 1
 cl /nologo /W4 /EHsc /std:c++17 /O2 /MT "..\tools\verify-metadata.cpp" /link /OUT:verify-metadata.exe || exit /b 1
 cl /nologo /W4 /EHsc /std:c++17 /O2 /MT "..\tools\verify-native-glyphs.cpp" /link /OUT:verify-native-glyphs.exe || exit /b 1
