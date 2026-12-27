@@ -11,6 +11,7 @@ namespace more_better_lock {
 // The original four following bytes must remain intact.
 using Entry = std::array<uint8_t, 16>;
 using Relay = std::array<uint8_t, 14>;
+using NativeStub = std::array<uint8_t, 6>;
 
 inline bool relativeTarget(uintptr_t site, int32_t offset, uintptr_t& target) {
     constexpr auto max = (std::numeric_limits<uintptr_t>::max)();
@@ -36,6 +37,27 @@ inline bool entryTarget(const Entry& bytes, uintptr_t site, uintptr_t& target) {
     int32_t offset = 0;
     std::memcpy(&offset, bytes.data() + 1, sizeof(offset));
     return relativeTarget(site, offset, target);
+}
+
+// Native-VI 0.9.1 Cut 10: exactly the first five bytes are replaced.
+// The eleven untouched prologue bytes differentiate this from hosted TTAS.
+// See cut10_runtime_entry_detours.json, RVA 0x4b40.
+inline bool nativeEntryTarget(const Entry& bytes, uintptr_t site, uintptr_t& target) {
+    constexpr uint8_t suffix[]{0x57,0x55,0x53,0x48,0x83,0xec,0x28,0x8b,0x69,0x1c,0x48};
+    if (bytes[0] != 0xe9 || std::memcmp(bytes.data() + 5, suffix, sizeof(suffix)) != 0) return false;
+    int32_t offset = 0;
+    std::memcpy(&offset, bytes.data() + 1, sizeof(offset));
+    return relativeTarget(site, offset, target);
+}
+
+// The documented .nvi adapter is a single RIP-relative indirect tail jump.
+// Resolve the address of its IAT slot, not the pointer stored in that slot.
+inline bool nativeIatTarget(const NativeStub& bytes, uintptr_t site, uintptr_t& slot) {
+    if (bytes[0] != 0xff || bytes[1] != 0x25 ||
+        site == (std::numeric_limits<uintptr_t>::max)()) return false;
+    int32_t offset = 0;
+    std::memcpy(&offset, bytes.data() + 2, sizeof(offset));
+    return relativeTarget(site + 1, offset, slot) && slot != site && (slot & 7u) == 0;
 }
 
 inline bool relayTarget(const Relay& bytes, uintptr_t relay, uintptr_t& target) {
