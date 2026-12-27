@@ -139,6 +139,10 @@ bool supported(uintptr_t base, bool report = false) {
                 std::snprintf(line, sizeof(line), "[RadioCompatibility] Accepted verified More Better TTAS lock (%s).",
                               more_better_lock::identifyHost()->label);
                 logLine(line);
+            } else if (status == more_better_lock::Status::VerifiedNativeVi) {
+                logLine("[RadioCompatibility] Accepted verified More Better Native-VI lock (Cut 10 HAL export).");
+            } else if (status == more_better_lock::Status::InvalidNativeViTarget) {
+                logLine("[RadioCompatibility] Native-VI-style entry found, but mapped section/boot cells/HAL target verification failed.");
             } else if (status == more_better_lock::Status::UnknownHost) {
                 logLine("[RadioCompatibility] TTAS-style entry found, but runner executable SHA-256 is not a supported release.");
             } else if (status == more_better_lock::Status::InvalidTarget) {
@@ -160,7 +164,8 @@ bool supported(uintptr_t base, bool report = false) {
                 }
             }
         }
-        return status == more_better_lock::Status::Verified;
+        return status == more_better_lock::Status::Verified ||
+               status == more_better_lock::Status::VerifiedNativeVi;
     };
     return gate(matches(base + 0x4c08390, count), "station count signature") &&
         gate(matches(base + 0x5335960, lookup), "station lookup signature") &&
@@ -567,11 +572,13 @@ void trial() {
     wchar_t touchMode[16]{};
     const DWORD touchLength=GetEnvironmentVariableW(L"LARP_DS_TOUCHPAD",touchMode,16);
     const bool touchpadSwipes=controlsEnabled && GetPrivateProfileIntW(L"Controls",L"TouchpadSwipes",1,settingsFile.c_str())==1;
-    // More Better 0.8.0/0.8.1 routes capacitive motion only to the active map;
+    // More Better 0.8.x and Native-VI 0.9.1 route capacitive motion only to the active map;
     // its map toggle is independent of Sony radio swipes. Verify the exact host
     // rather than guessing from the adapter filename or the new environment flag.
     const auto* moreBetterTouchHost=touchpadSwipes?more_better_lock::identifyHost():nullptr;
-    const auto sonyMode=controller_track::sonySwipeMode(touchpadSwipes,moreBetterTouchHost!=nullptr,
+    const bool nativeViTouchHost=touchpadSwipes && !moreBetterTouchHost &&
+        more_better_lock::verify(base + enterLockCode)==more_better_lock::Status::VerifiedNativeVi;
+    const auto sonyMode=controller_track::sonySwipeMode(touchpadSwipes,moreBetterTouchHost!=nullptr || nativeViTouchHost,
         touchLength==3&&!_wcsicmp(touchMode,L"map"));
     const bool swipesEnabled=sonyMode==controller_track::SonySwipeMode::MoreBetter ||
         sonyMode==controller_track::SonySwipeMode::LegacyMap;
@@ -582,7 +589,7 @@ void trial() {
     if(sonyMode==controller_track::SonySwipeMode::MoreBetter) {
         char line[160]{};
         std::snprintf(line,sizeof(line),"[SpotifyControls] Sony swipe path enabled (verified More Better %s; map-only host routing).",
-            moreBetterTouchHost->label);
+            nativeViTouchHost ? "Native-VI (Cut 10)" : moreBetterTouchHost->label);
         logLine(line);
     } else if(sonyMode==controller_track::SonySwipeMode::LegacyMap)
         logLine("[SpotifyControls] Sony swipe path enabled (map).");
