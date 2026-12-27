@@ -1,0 +1,50 @@
+name: Alpha 9 Windows installer and source
+on:
+  push:
+    branches:
+      - development/2.1.0-alpha.9
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: spotify-radio-alpha9-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run Windows installer self-tests
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\installer\Build.ps1
+          if (!(Test-Path -LiteralPath 'installer/dist/SpotifyRadioSetup.exe' -PathType Leaf)) { throw 'Installer missing' }
+          if (!(Select-String -LiteralPath 'build/RadioBuildIdentity.h' -Pattern 'RADIO_BUILD_VERSION "2.1.0-alpha.9"' -SimpleMatch)) {
+              throw 'Unexpected build version.'
+          }
+      - name: Package installer and exact source snapshot
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Copy-Item 'installer/dist/SpotifyRadioSetup.exe' 'dist/SpotifyRadioSetup.exe'
+          & git archive --format=zip --prefix=SpotifyRadio-2.1.0-alpha.9/ --output=dist/SpotifyRadio-2.1.0-alpha.9-Source.zip HEAD
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath 'dist/SpotifyRadio-2.1.0-alpha.9-Source.zip' -PathType Leaf)) { throw 'Source archive missing' }
+          $sha = (& git rev-parse HEAD)
+          if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[0-9a-f]{40}$') { throw 'Source identity unavailable' }
+          $sha | Set-Content -LiteralPath 'dist/SourceCommit.txt' -Encoding ascii
+          Copy-Item 'build/RadioBuildIdentity.h' 'dist/RadioBuildIdentity.h'
+          Copy-Item 'docs/Release-v2.1.0-alpha.9.md' 'dist/Release-v2.1.0-alpha.9.md'
+          $hashes = foreach ($name in 'SpotifyRadioSetup.exe','SpotifyRadio-2.1.0-alpha.9-Source.zip','SourceCommit.txt','RadioBuildIdentity.h','Release-v2.1.0-alpha.9.md') {
+              $hash = (Get-FileHash -LiteralPath "dist/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+              "$hash  $name"
+          }
+          $hashes | Set-Content -LiteralPath 'dist/SHA256SUMS.txt' -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SpotifyRadio-2.1.0-alpha.9-Windows-Installer-and-Source
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
